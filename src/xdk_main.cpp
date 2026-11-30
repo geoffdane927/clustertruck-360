@@ -31,8 +31,8 @@ static const float TRUCK_LENGTH = 18.0f;
 static const float TRUCK_WIDTH = 5.0f;
 
 struct Truck {
-    float z, baseX, x, currentZ, y, phase, speedX, speedZ;
-    float length, width;
+    float z, baseX, x, currentZ, y, phase, phaseZ, speedX, speedZ;
+    float length, width, stopTimer, crashCooldown;
     DWORD color;
     bool active;
 };
@@ -62,16 +62,25 @@ static float Deadzone(SHORT v) {
 }
 static DWORD MixColor(DWORD a, DWORD b) { return (a + b) / 2; }
 
+// A continuous centerline function bends the endless route left and right.
+// The terrain, traffic, and player all follow this same curve.
+static float RoadOffset(float z) {
+    return sinf(z * 0.0085f) * 12.0f + sinf(z * 0.019f + 1.1f) * 4.0f;
+}
+
 static void AddTruck(float z, float laneX) {
     for (int i = 0; i < MAX_TRUCKS; ++i) {
         if (!trucks[i].active) {
             Truck& t = trucks[i];
             t.z = z;
             t.baseX = laneX;
-            t.x = t.baseX;
+            t.x = RoadOffset(z) + t.baseX;
             t.currentZ = z;
             t.y = 0.0f;
             t.phase = (float)(rand() % 628) / 100.0f;
+            t.phaseZ = (float)(rand() % 628) / 100.0f;
+            t.stopTimer = 0.0f;
+            t.crashCooldown = 0.0f;
             t.speedX = 0.45f + (float)(rand() % 70) / 100.0f;
             t.speedZ = 0.30f + (float)(rand() % 65) / 100.0f;
             t.length = TRUCK_LENGTH + (float)(rand() % 40) / 10.0f;
@@ -94,9 +103,10 @@ static void ResetGame() {
     groundedTruck = -1;
     gameOver = false;
     AddTruck(0.0f, 0.0f);
+    AddTruck(0.0f, 8.5f);
     nextTruckZ = 28.0f;
     for (int row = 0; row < 8; ++row) {
-        int count = 1 + rand()%3;
+        int count = 2 + rand()%2;
         bool used[3] = { false, false, false };
         for (int n = 0; n < count; ++n) {
             int lane;
@@ -110,6 +120,7 @@ static void ResetGame() {
     trucks[0].baseX = 0.0f;
     trucks[0].x = 0.0f;
     trucks[0].phase = 0.0f;
+    trucks[0].phaseZ = 0.0f;
     trucks[0].speedX = 0.35f;
     trucks[0].speedZ = 0.35f;
     trucks[0].currentZ = 0.0f;
@@ -179,10 +190,54 @@ static void Update(float dt) {
         oldX[i] = t.x;
         oldZ[i] = t.currentZ;
         if (!t.active) continue;
+        if (t.crashCooldown > 0.0f) t.crashCooldown -= dt;
+        if (t.stopTimer > 0.0f) {
+            t.stopTimer -= dt;
+            if (t.stopTimer <= 0.0f) {
+                t.stopTimer = 0.0f;
+                t.phase = -runTime * t.speedX;
+                t.phaseZ = -runTime * t.speedZ;
+            } else {
+                continue; // A crashed truck can remain stopped for several seconds.
+            }
+        }
         float phase = runTime * t.speedX + t.phase;
-        t.x = t.baseX + sinf(phase) * 1.8f;
-        t.currentZ = t.z + sinf(runTime * t.speedZ + t.phase * 1.7f) * 1.35f;
+        t.x = RoadOffset(t.currentZ) + t.baseX + sinf(phase) * 1.8f;
+        t.currentZ = t.z + sinf(runTime * t.speedZ + t.phaseZ) * 1.35f;
+        t.x = RoadOffset(t.currentZ) + t.baseX + sinf(phase) * 1.8f;
     }
+    // Trucks can collide when their sideways motion brings neighboring lanes
+    // together. Impacts separate them, reverse their lateral motion, and can
+    // leave one truck temporarily stalled.
+    for (int i = 0; i < MAX_TRUCKS; ++i) {
+        Truck& a = trucks[i];
+        if (!a.active || a.crashCooldown > 0.0f) continue;
+        for (int j = i + 1; j < MAX_TRUCKS; ++j) {
+            Truck& b = trucks[j];
+            if (!b.active || b.crashCooldown > 0.0f) continue;
+            float dx = b.x - a.x;
+            float dz = b.currentZ - a.currentZ;
+            float overlapX = (a.width + b.width) * 0.5f - fabsf(dx);
+            float overlapZ = (a.length + b.length) * 0.5f - fabsf(dz);
+            if (overlapX > 0.0f && overlapZ > 0.0f) {
+                float direction = dx < 0.0f ? -1.0f : 1.0f;
+                if (fabsf(dx) < 0.01f) direction = ((i + j) & 1) ? 1.0f : -1.0f;
+                float push = overlapX * 0.5f + 0.12f;
+                a.x -= direction * push;
+                b.x += direction * push;
+                a.baseX -= direction * push;
+                b.baseX += direction * push;
+                a.crashCooldown = b.crashCooldown = 1.1f;
+                a.speedX = -a.speedX;
+                b.speedX = -b.speedX;
+                a.phase = asinf(Clamp((a.x - RoadOffset(a.currentZ) - a.baseX) / 1.8f, -1.0f, 1.0f)) - runTime * a.speedX;
+                b.phase = asinf(Clamp((b.x - RoadOffset(b.currentZ) - b.baseX) / 1.8f, -1.0f, 1.0f)) - runTime * b.speedX;
+                if (rand() % 100 < 55) a.stopTimer = 2.0f + (float)(rand()%40)/10.0f;
+                if (rand() % 100 < 35) b.stopTimer = 1.5f + (float)(rand()%45)/10.0f;
+            }
+        }
+    }
+
     if (grounded && groundedTruck >= 0 && groundedTruck < MAX_TRUCKS &&
         trucks[groundedTruck].active) {
         player.x += trucks[groundedTruck].x - oldX[groundedTruck];
@@ -195,7 +250,11 @@ static void Update(float dt) {
         groundedTruck = -1;
     }
     velocity.y -= 19.0f * dt;
+    float previousPlayerZ = player.z;
     player += velocity * dt;
+    // Follow the curved terrain. This lateral displacement creates a visible
+    // side jolt as the route enters and exits long bends.
+    player.x += RoadOffset(player.z) - RoadOffset(previousPlayerZ);
 
     grounded = false;
     int landedTruck = -1;
@@ -216,7 +275,7 @@ static void Update(float dt) {
     groundedTruck = grounded ? landedTruck : -1;
 
     while (nextTruckZ < player.z + RENDER_DISTANCE + 45.0f) {
-        int count = 1 + rand()%3;
+        int count = 2 + rand()%2;
         bool used[3] = { false, false, false };
         for (int n = 0; n < count; ++n) {
             int lane;
@@ -376,6 +435,15 @@ static void Render() {
         g_device->SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);
         g_device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
 
+        // Endless curved terrain: overlapping ground and asphalt sections
+        // are placed along the same centerline as the moving traffic.
+        float terrainStart = floorf((player.z - 48.0f) / 18.0f) * 18.0f;
+        for (int seg = 0; seg < 11; ++seg) {
+            float tz = terrainStart + (float)seg * 18.0f;
+            float curveX = RoadOffset(tz);
+            DrawBox(curveX, -2.0f, tz, 110.0f, 1.5f, 19.0f, D3DCOLOR_XRGB(48,105,55));
+            DrawBox(curveX, -0.52f, tz, 39.0f, 0.12f, 19.0f, D3DCOLOR_XRGB(48,51,56));
+        }
         for (int i=0;i<MAX_TRUCKS;++i) {
             Truck& t=trucks[i];
             if (!t.active || fabsf(t.z-player.z)>RENDER_DISTANCE) continue;
