@@ -202,9 +202,9 @@ static void Update(float dt) {
             }
         }
         float phase = runTime * t.speedX + t.phase;
-        t.x = RoadOffset(t.currentZ) + t.baseX + sinf(phase) * 1.8f;
+        t.x = RoadOffset(t.currentZ) + t.baseX + sinf(phase) * 2.4f;
         t.currentZ = t.z + sinf(runTime * t.speedZ + t.phaseZ) * 1.35f;
-        t.x = RoadOffset(t.currentZ) + t.baseX + sinf(phase) * 1.8f;
+        t.x = RoadOffset(t.currentZ) + t.baseX + sinf(phase) * 2.4f;
     }
     // Trucks can collide when their sideways motion brings neighboring lanes
     // together. Impacts separate them, reverse their lateral motion, and can
@@ -230,8 +230,8 @@ static void Update(float dt) {
                 a.crashCooldown = b.crashCooldown = 1.1f;
                 a.speedX = -a.speedX;
                 b.speedX = -b.speedX;
-                a.phase = asinf(Clamp((a.x - RoadOffset(a.currentZ) - a.baseX) / 1.8f, -1.0f, 1.0f)) - runTime * a.speedX;
-                b.phase = asinf(Clamp((b.x - RoadOffset(b.currentZ) - b.baseX) / 1.8f, -1.0f, 1.0f)) - runTime * b.speedX;
+                a.phase = asinf(Clamp((a.x - RoadOffset(a.currentZ) - a.baseX) / 2.4f, -1.0f, 1.0f)) - runTime * a.speedX;
+                b.phase = asinf(Clamp((b.x - RoadOffset(b.currentZ) - b.baseX) / 2.4f, -1.0f, 1.0f)) - runTime * b.speedX;
                 if (rand() % 100 < 55) a.stopTimer = 2.0f + (float)(rand()%40)/10.0f;
                 if (rand() % 100 < 35) b.stopTimer = 1.5f + (float)(rand()%45)/10.0f;
             }
