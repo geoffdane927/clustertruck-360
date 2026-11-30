@@ -223,6 +223,7 @@ static void Render() {
         D3DXMatrixPerspectiveFovLH(&proj, D3DX_PI/3.0f, 16.0f/9.0f, 0.1f, 125.0f);
         D3DXMATRIX viewProjection;
         D3DXMatrixMultiply(&viewProjection, &view, &proj);
+        D3DXMatrixTranspose(&viewProjection, &viewProjection);
         g_device->SetVertexShaderConstantF(0, (const float*)&viewProjection, 4);
         g_device->SetVertexShader(g_vertexShader);
         g_device->SetVertexDeclaration(g_vertexDecl);
@@ -262,7 +263,7 @@ static bool InitD3D() {
     ID3DXBuffer* shaderCode = NULL;
     ID3DXBuffer* shaderErrors = NULL;
     hr = D3DXCompileShader(g_vertexShaderSource, (UINT)strlen(g_vertexShaderSource),
-        NULL, NULL, "main", "vs_2_0", 0, &shaderCode, &shaderErrors, NULL);
+        NULL, NULL, "main", "vs_3_0", 0, &shaderCode, &shaderErrors, NULL);
     if (FAILED(hr)) {
         if (shaderErrors) {
             OutputDebugStringA((const char*)shaderErrors->GetBufferPointer());
