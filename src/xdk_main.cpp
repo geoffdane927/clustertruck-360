@@ -103,6 +103,17 @@ static void AddTruck(float z, float laneX) {
         }
     }
 }
+
+static void AddTruckRow(float z) {
+    int count = 2 + rand()%2;
+    bool used[3] = { false, false, false };
+    for (int n = 0; n < count; ++n) {
+        int lane;
+        do { lane = rand()%3; } while (used[lane]);
+        used[lane] = true;
+        AddTruck(z, (float)(lane-1)*8.5f);
+    }
+}
 static void ResetGame() {
     memset(trucks, 0, sizeof(trucks));
     memset(shots, 0, sizeof(shots));
@@ -118,14 +129,7 @@ static void ResetGame() {
     AddTruck(0.0f, 8.5f);
     nextTruckZ = 28.0f;
     for (int row = 0; row < 8; ++row) {
-        int count = 2 + rand()%2;
-        bool used[3] = { false, false, false };
-        for (int n = 0; n < count; ++n) {
-            int lane;
-            do { lane = rand()%3; } while (used[lane]);
-            used[lane] = true;
-            AddTruck(nextTruckZ, (float)(lane-1)*8.5f);
-        }
+        AddTruckRow(nextTruckZ);
         nextTruckZ += 28.0f + (float)(rand()%65)/10.0f;
     }
     // Give the player a stable, centered starting truck.
@@ -340,15 +344,78 @@ static void Update(float dt) {
     groundedTruck = grounded ? landedTruck : -1;
 
     while (nextTruckZ < player.z + RENDER_DISTANCE + 45.0f) {
-        int count = 2 + rand()%2;
-        bool used[3] = { false, false, false };
-        for (int n = 0; n < count; ++n) {
-            int lane;
-            do { lane = rand()%3; } while (used[lane]);
-            used[lane] = true;
-            AddTruck(nextTruckZ, (float)(lane-1)*8.5f);
-        }
+        AddTruckRow(nextTruckZ);
         nextTruckZ += 28.0f + (float)(rand()%65)/10.0f;
+    }
+
+    // Traffic can become sparse after a chain of engine failures: rollback
+    // trucks travel against the route and must not count as usable traffic.
+    // Treat the player's current position as the rear edge of the traffic
+    // stream, then bridge any genuinely large gap between forward-going rows.
+    // A row is inserted at the center of a gap once its clear length exceeds
+    // 1.5 average truck lengths. Newly inserted rows are considered immediately,
+    // preventing repeated rows from being stacked at the same position.
+    const float minimumClearGap = TRUCK_LENGTH * 1.5f;
+    const float rowSeparation = 10.0f;
+    for (int pass = 0; pass < 12; ++pass) {
+        bool inserted = false;
+        float anchorZ = player.z;
+        float anchorLength = TRUCK_LENGTH;
+        int anchorIndex = -1;
+
+        // Find the nearest forward-moving truck row after the player.
+        float nearestZ = 1000000.0f;
+        float nearestLength = TRUCK_LENGTH;
+        for (int i = 0; i < MAX_TRUCKS; ++i) {
+            Truck& t = trucks[i];
+            if (!t.active || t.rollingBack) continue;
+            if (t.currentZ <= player.z + 8.0f) continue;
+            if (t.currentZ < nearestZ) {
+                nearestZ = t.currentZ;
+                nearestLength = t.length;
+            }
+        }
+        float rearEdge = player.z + anchorLength * 0.5f;
+        float frontEdge = nearestZ - nearestLength * 0.5f;
+        if (nearestZ < 999999.0f && frontEdge - rearEdge > minimumClearGap) {
+            float fillZ = (rearEdge + frontEdge) * 0.5f;
+            if (fillZ > player.z + 12.0f) {
+                AddTruckRow(fillZ);
+                inserted = true;
+            }
+        }
+
+        // Check gaps between existing forward-moving rows. Rows are clustered
+        // by Z so the several trucks in one row are not mistaken for gaps.
+        for (int i = 0; i < MAX_TRUCKS && !inserted; ++i) {
+            Truck& a = trucks[i];
+            if (!a.active || a.rollingBack) continue;
+            float nextZ = 1000000.0f;
+            float nextLength = TRUCK_LENGTH;
+            for (int j = 0; j < MAX_TRUCKS; ++j) {
+                Truck& b = trucks[j];
+                if (i == j || !b.active || b.rollingBack) continue;
+                float delta = b.currentZ - a.currentZ;
+                if (delta <= rowSeparation) continue;
+                if (b.currentZ < nextZ) {
+                    nextZ = b.currentZ;
+                    nextLength = b.length;
+                }
+            }
+            if (nextZ < 999999.0f) {
+                float clearGap = (nextZ - nextLength*0.5f) -
+                                 (a.currentZ + a.length*0.5f);
+                if (clearGap > minimumClearGap) {
+                    float fillZ = (a.currentZ + a.length*0.5f +
+                                   nextZ - nextLength*0.5f) * 0.5f;
+                    if (fillZ > player.z + 12.0f) {
+                        AddTruckRow(fillZ);
+                        inserted = true;
+                    }
+                }
+            }
+        }
+        if (!inserted) break;
     }
 
     shotTimer -= dt;
