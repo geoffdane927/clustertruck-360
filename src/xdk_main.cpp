@@ -140,7 +140,7 @@ static bool AddTruckRowInGap(float z) {
         if (available[lane]) laneOrder[availableCount++] = lane;
     }
 
-    if (availableCount == 0) return false;
+    if (availableCount < 2) return false;
 
     // Randomize the eligible lanes, then fill one or two of them. This avoids
     // placing a replacement row directly alongside nearby traffic.
