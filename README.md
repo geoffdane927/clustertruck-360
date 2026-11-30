@@ -13,7 +13,7 @@ A native Xbox 360 first-person endless truck-jumping prototype written in C++ wi
 - Full semi-truck models: long enclosed trailers, multi-axle wheels, and a separate tractor cab with windshield and side windows. The flat trailer roof is the jump/landing surface, with the player standing at a human-scale height above the road.
 - The player is carried along by the moving truck while standing on it, including its sideways and forward/back movement.
 - Trucks can collide when their movement brings them together. Sideways collisions have a 25% chance per collision event to cause exactly one truck to suffer an engine failure; otherwise they can leave trucks temporarily stalled. Impacts push trucks apart and reverse their sideways motion.
-- When a rollback truck hits the front of a normal truck, there is a 50% chance the struck truck suffers an engine failure and starts rolling backward at 2 units/s. If it survives, it is knocked forward at 2 units/s, with the impulse gradually fading.
+- When a rollback truck hits the front of a normal truck, there is a 50% chance the struck truck suffers an engine failure and starts rolling backward at 2 units/s. If the struck truck survives, the original crashed truck itself rebounds forward at 2 units/s. It returns to forward-moving traffic and can hit trucks ahead of it in further head-on collisions.
 - Endless winding terrain is generated ahead of and behind the player. The truck route follows broad left/right bends, and the player is shifted sideways with the road as it turns.
 - A visible sun and per-triangle pseudo-shading: each polygon is brightened or darkened according to how directly its face points toward the sun, with ambient light to keep shadow-facing surfaces visible.
 - Vertical camera look is inverted (mirrored) relative to the previous control direction.
@@ -75,5 +75,5 @@ The intended XEX output is placed under `build\\Release\\` (or `build\\Debug\\`)
 
 ### Faster rollback and chain-reaction engine failures
 - Engine-failed trucks now accelerate backward at 3× the previous rate (3.45 units/s²), while retaining the 5-unit/s maximum roll speed.
-- When a rolling-back truck collides with the front of a normal truck, the normal truck is guaranteed to suffer an engine failure.
+- When a rolling-back truck collides with the front of a normal truck, the normal truck has a 50% chance to suffer an engine failure.
 - On that chain collision, the incoming/first rollback truck is slowed to 1 unit/s and the newly failed truck starts at 2 units/s before accelerating toward the normal rollback speed.
