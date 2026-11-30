@@ -9,8 +9,9 @@ A native Xbox 360 first-person endless truck-jumping prototype written in C++ wi
 - Procedurally spawned trucks with independently phased side-to-side and forward/back motion.
 - Truck rendering range is 105 world units; trucks are removed after falling 145 units behind the player.
 - Projectiles spawn ahead and travel toward the player's position.
-- Falling or being hit ends the run. Start or A/right trigger restarts.
-- The run distance is tracked internally as the player's forward world position.
+- Main menu with controller start prompt and control instructions.
+- Live distance score during a run, plus a game-over screen showing the run score and best distance for the current session.
+- Falling or being hit ends the run. Press A or Start to return to the main menu.
 
 ## Controls
 
@@ -18,9 +19,9 @@ A native Xbox 360 first-person endless truck-jumping prototype written in C++ wi
 |---|---|
 | Left stick | Move |
 | Right stick | Look |
-| A / right trigger | Jump; restart after a crash |
+| A / right trigger | Start from menu; jump during a run |
 | D-pad | Move in cardinal directions |
-| Start | Restart after a crash |
+| Start | Start from menu; return to menu after a crash |
 
 ## Build with Visual Studio 2010
 
