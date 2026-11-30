@@ -57,3 +57,9 @@ The intended XEX output is placed under `build\\Release\\` (or `build\\Debug\\`)
 - The camera and forward steering follow the road's local heading, keeping the trucks pointed along the route instead of making them appear to slide sideways across a world-straight road.
 - Terrain sections are placed along the curved centerline, overlap to hide joins, and rotate relative to the player's current road heading.
 - Truck trailers, cabs, and wheels rotate to follow the road; truck and player simulation/collision positions remain in world space.
+
+
+### Green-horizon skybox and spherical sun
+- Added a camera-centered spherical skybox with a blue upper hemisphere and a green lower hemisphere.
+- The lower sky color is matched to the grass's lit top-face color so the ground blends into the horizon and gives the impression of an endless green landscape.
+- Replaced the old sun cube with a tessellated sphere positioned as part of the distant sky scenery; it is not a collidable or simulated world object.
