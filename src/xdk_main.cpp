@@ -217,7 +217,7 @@ static void Update(float dt) {
             // The road itself is stationary in simulation space, so use a
             // consistent downhill roll speed as the road-relative target.
             const float roadRollSpeed = 5.0f;
-            const float rollAcceleration = 1.15f;
+            const float rollAcceleration = 3.45f;
             t.reverseSpeed = Clamp(t.reverseSpeed + rollAcceleration * dt, 0.0f, roadRollSpeed);
             t.currentZ -= t.reverseSpeed * dt;
             t.x = RoadOffset(t.currentZ) + t.baseX;
@@ -263,21 +263,41 @@ static void Update(float dt) {
                 b.speedX = -b.speedX;
                 a.phase = asinf(Clamp((a.x - RoadOffset(a.currentZ) - a.baseX) / 2.4f, -1.0f, 1.0f)) - runTime * a.speedX;
                 b.phase = asinf(Clamp((b.x - RoadOffset(b.currentZ) - b.baseX) / 2.4f, -1.0f, 1.0f)) - runTime * b.speedX;
-                // Each truck independently has a 50% chance of suffering
-                // an engine failure and rolling backward after the impact.
-                if (!a.rollingBack && rand() % 100 < 50) {
-                    a.rollingBack = true;
-                    a.reverseSpeed = 0.0f;
-                    a.stopTimer = 0.0f;
-                } else if (!a.rollingBack && rand() % 100 < 55) {
-                    a.stopTimer = 2.0f + (float)(rand()%40)/10.0f;
-                }
-                if (!b.rollingBack && rand() % 100 < 50) {
+                // A rollback truck striking the front of a normal truck
+                // causes a guaranteed chain engine failure. The incoming
+                // truck slows to 1 unit/s while the newly failed truck starts
+                // rolling backward at 2 units/s.
+                bool aHitsFrontOfB = a.rollingBack && !b.rollingBack &&
+                                     a.currentZ > b.currentZ;
+                bool bHitsFrontOfA = b.rollingBack && !a.rollingBack &&
+                                     b.currentZ > a.currentZ;
+                if (aHitsFrontOfB) {
+                    a.reverseSpeed = 1.0f;
                     b.rollingBack = true;
-                    b.reverseSpeed = 0.0f;
+                    b.reverseSpeed = 2.0f;
                     b.stopTimer = 0.0f;
-                } else if (!b.rollingBack && rand() % 100 < 35) {
-                    b.stopTimer = 1.5f + (float)(rand()%45)/10.0f;
+                } else if (bHitsFrontOfA) {
+                    b.reverseSpeed = 1.0f;
+                    a.rollingBack = true;
+                    a.reverseSpeed = 2.0f;
+                    a.stopTimer = 0.0f;
+                } else {
+                    // Ordinary crashes still give each involved truck its
+                    // own 50% chance of suffering an engine failure.
+                    if (!a.rollingBack && rand() % 100 < 50) {
+                        a.rollingBack = true;
+                        a.reverseSpeed = 0.0f;
+                        a.stopTimer = 0.0f;
+                    } else if (!a.rollingBack && rand() % 100 < 55) {
+                        a.stopTimer = 2.0f + (float)(rand()%40)/10.0f;
+                    }
+                    if (!b.rollingBack && rand() % 100 < 50) {
+                        b.rollingBack = true;
+                        b.reverseSpeed = 0.0f;
+                        b.stopTimer = 0.0f;
+                    } else if (!b.rollingBack && rand() % 100 < 35) {
+                        b.stopTimer = 1.5f + (float)(rand()%45)/10.0f;
+                    }
                 }
             }
         }
