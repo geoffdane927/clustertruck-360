@@ -32,7 +32,7 @@ static const float TRUCK_WIDTH = 5.0f;
 
 struct Truck {
     float z, baseX, x, currentZ, y, phase, phaseZ, speedX, speedZ;
-    float length, width, stopTimer, crashCooldown, reverseSpeed;
+    float length, width, stopTimer, crashCooldown, reverseSpeed, forwardBounceSpeed;
     DWORD color;
     bool active, rollingBack;
 };
@@ -92,6 +92,7 @@ static void AddTruck(float z, float laneX) {
             t.stopTimer = 0.0f;
             t.crashCooldown = 0.0f;
             t.reverseSpeed = 0.0f;
+            t.forwardBounceSpeed = 0.0f;
             t.rollingBack = false;
             t.speedX = 0.45f + (float)(rand() % 70) / 100.0f;
             t.speedZ = 0.30f + (float)(rand() % 65) / 100.0f;
@@ -113,6 +114,47 @@ static void AddTruckRow(float z) {
         used[lane] = true;
         AddTruck(z, (float)(lane-1)*8.5f);
     }
+}
+
+// Gap-refill rows must have at least 1.5 truck widths of lateral center
+// clearance from existing traffic wherever their trailer footprints overlap.
+static bool AddTruckRowInGap(float z) {
+    const float minimumHorizontalSpace = TRUCK_WIDTH * 1.5f;
+    bool available[3] = { true, true, true };
+    int laneOrder[3] = { 0, 1, 2 };
+    int availableCount = 0;
+
+    for (int lane = 0; lane < 3; ++lane) {
+        float candidateX = RoadOffset(z) + (float)(lane-1)*8.5f;
+        for (int i = 0; i < MAX_TRUCKS; ++i) {
+            Truck& other = trucks[i];
+            if (!other.active || other.rollingBack) continue;
+            float longitudinalDistance = fabsf(other.currentZ - z);
+            float requiredLongitudinal = (other.length + TRUCK_LENGTH) * 0.5f;
+            if (longitudinalDistance < requiredLongitudinal &&
+                fabsf(other.x - candidateX) < minimumHorizontalSpace) {
+                available[lane] = false;
+                break;
+            }
+        }
+        if (available[lane]) laneOrder[availableCount++] = lane;
+    }
+
+    if (availableCount == 0) return false;
+
+    // Randomize the eligible lanes, then fill one or two of them. This avoids
+    // placing a replacement row directly alongside nearby traffic.
+    for (int i = availableCount-1; i > 0; --i) {
+        int j = rand() % (i+1);
+        int tmp = laneOrder[i];
+        laneOrder[i] = laneOrder[j];
+        laneOrder[j] = tmp;
+    }
+    int count = availableCount >= 2 ? 2 + rand()%2 : 1;
+    if (count > availableCount) count = availableCount;
+    for (int n = 0; n < count; ++n)
+        AddTruck(z, (float)(laneOrder[n]-1)*8.5f);
+    return true;
 }
 static void ResetGame() {
     memset(trucks, 0, sizeof(trucks));
@@ -227,6 +269,12 @@ static void Update(float dt) {
             t.x = RoadOffset(t.currentZ) + t.baseX;
             continue;
         }
+        if (t.forwardBounceSpeed > 0.0f) {
+            // A truck that survives a head-on impact is kicked forward. The
+            // impulse fades smoothly instead of making it drift forever.
+            t.z += t.forwardBounceSpeed * dt;
+            t.forwardBounceSpeed = Clamp(t.forwardBounceSpeed - 1.5f * dt, 0.0f, 2.0f);
+        }
         if (t.stopTimer > 0.0f) {
             t.stopTimer -= dt;
             if (t.stopTimer <= 0.0f) {
@@ -267,37 +315,48 @@ static void Update(float dt) {
                 b.speedX = -b.speedX;
                 a.phase = asinf(Clamp((a.x - RoadOffset(a.currentZ) - a.baseX) / 2.4f, -1.0f, 1.0f)) - runTime * a.speedX;
                 b.phase = asinf(Clamp((b.x - RoadOffset(b.currentZ) - b.baseX) / 2.4f, -1.0f, 1.0f)) - runTime * b.speedX;
-                // A rollback truck striking the front of a normal truck
-                // causes a guaranteed chain engine failure. The incoming
-                // truck slows to 1 unit/s while the newly failed truck starts
-                // rolling backward at 2 units/s.
+                // A rollback truck hitting the front of a normal truck has
+                // a 50% chance to cause another engine failure. If the struck
+                // truck survives, it is knocked forward at 2 units/s.
                 bool aHitsFrontOfB = a.rollingBack && !b.rollingBack &&
                                      a.currentZ > b.currentZ;
                 bool bHitsFrontOfA = b.rollingBack && !a.rollingBack &&
                                      b.currentZ > a.currentZ;
                 if (aHitsFrontOfB) {
                     a.reverseSpeed = 1.0f;
-                    b.rollingBack = true;
-                    b.reverseSpeed = 2.0f;
-                    b.stopTimer = 0.0f;
+                    if (rand() % 100 < 50) {
+                        b.rollingBack = true;
+                        b.reverseSpeed = 2.0f;
+                        b.forwardBounceSpeed = 0.0f;
+                        b.stopTimer = 0.0f;
+                    } else {
+                        b.forwardBounceSpeed = 2.0f;
+                    }
                 } else if (bHitsFrontOfA) {
                     b.reverseSpeed = 1.0f;
-                    a.rollingBack = true;
-                    a.reverseSpeed = 2.0f;
-                    a.stopTimer = 0.0f;
+                    if (rand() % 100 < 50) {
+                        a.rollingBack = true;
+                        a.reverseSpeed = 2.0f;
+                        a.forwardBounceSpeed = 0.0f;
+                        a.stopTimer = 0.0f;
+                    } else {
+                        a.forwardBounceSpeed = 2.0f;
+                    }
                 } else {
-                    // Ordinary crashes still give each involved truck its
-                    // own 50% chance of suffering an engine failure.
-                    if (!a.rollingBack && rand() % 100 < 50) {
+                    // Sideways/ordinary impacts give each involved truck an
+                    // independent 25% chance of an engine failure.
+                    if (!a.rollingBack && rand() % 100 < 25) {
                         a.rollingBack = true;
                         a.reverseSpeed = 0.0f;
+                        a.forwardBounceSpeed = 0.0f;
                         a.stopTimer = 0.0f;
                     } else if (!a.rollingBack && rand() % 100 < 55) {
                         a.stopTimer = 2.0f + (float)(rand()%40)/10.0f;
                     }
-                    if (!b.rollingBack && rand() % 100 < 50) {
+                    if (!b.rollingBack && rand() % 100 < 25) {
                         b.rollingBack = true;
                         b.reverseSpeed = 0.0f;
+                        b.forwardBounceSpeed = 0.0f;
                         b.stopTimer = 0.0f;
                     } else if (!b.rollingBack && rand() % 100 < 35) {
                         b.stopTimer = 1.5f + (float)(rand()%45)/10.0f;
@@ -380,8 +439,7 @@ static void Update(float dt) {
         if (nearestZ < 999999.0f && frontEdge - rearEdge > minimumClearGap) {
             float fillZ = (rearEdge + frontEdge) * 0.5f;
             if (fillZ > player.z + 12.0f) {
-                AddTruckRow(fillZ);
-                inserted = true;
+                inserted = AddTruckRowInGap(fillZ);
             }
         }
 
@@ -409,8 +467,7 @@ static void Update(float dt) {
                     float fillZ = (a.currentZ + a.length*0.5f +
                                    nextZ - nextLength*0.5f) * 0.5f;
                     if (fillZ > player.z + 12.0f) {
-                        AddTruckRow(fillZ);
-                        inserted = true;
+                        inserted = AddTruckRowInGap(fillZ);
                     }
                 }
             }
