@@ -9,6 +9,7 @@
 static IDirect3D9* g_d3d = NULL;
 static IDirect3DDevice9* g_device = NULL;
 static IDirect3DVertexShader9* g_vertexShader = NULL;
+static IDirect3DPixelShader9* g_pixelShader = NULL;
 static IDirect3DVertexDeclaration9* g_vertexDecl = NULL;
 static D3DPRESENT_PARAMETERS g_pp;
 
@@ -18,7 +19,7 @@ static const char* g_vertexShaderSource =
     "float4x4 ViewProjection : register(c0);\n"
     "VS_OUT main(VS_IN i) { VS_OUT o; o.Pos = mul(float4(i.Pos, 1.0f), ViewProjection); o.Col = i.Col; return o; }\n";
 
-struct Vertex { float x, y, z; DWORD color; };
+struct Vertex { float x, y, z, r, g, b, a; };
 #define FVF_VERTEX (D3DFVF_XYZ | D3DFVF_DIFFUSE)
 
 static const int MAX_TRUCKS = 96;
@@ -46,7 +47,7 @@ static D3DXVECTOR3 velocity(0, 0, 0);
 static float yaw = 0.0f, pitch = 0.0f;
 static float runTime = 0.0f, bestDistance = 0.0f;
 static float nextTruckZ = 0.0f, shotTimer = 2.0f;
-static bool grounded = false, gameOver = false;
+static bool grounded = false, gameOver = false, inMenu = true;
 static DWORD lastButtons = 0;
 static XINPUT_STATE pad;
 
@@ -125,7 +126,7 @@ static void Update(float dt) {
     lastButtons = b;
 
     if (gameOver) {
-        if (restartPressed || jumpPressed) ResetGame();
+        if (restartPressed || jumpPressed) { inMenu = true; ResetGame(); }
         return;
     }
 
@@ -206,8 +207,12 @@ static void DrawBox(float x, float y, float z, float sx, float sy, float sz, DWO
                            {x0,y0,z1},{x1,y0,z1},{x1,y1,z1},{x0,y1,z1}};
     const int idx[36] = {0,2,1,0,3,2, 4,5,6,4,6,7, 0,1,5,0,5,4,
                          3,7,6,3,6,2, 1,2,6,1,6,5, 0,4,7,0,7,3};
+    float cr = (float)((color >> 16) & 255) / 255.0f;
+    float cg = (float)((color >> 8) & 255) / 255.0f;
+    float cb = (float)(color & 255) / 255.0f;
     for (int i=0;i<36;++i) {
-        int n=idx[i]; v[i].x=p[n][0]; v[i].y=p[n][1]; v[i].z=p[n][2]; v[i].color=color;
+        int n=idx[i]; v[i].x=p[n][0]; v[i].y=p[n][1]; v[i].z=p[n][2];
+        v[i].r=cr; v[i].g=cg; v[i].b=cb; v[i].a=1.0f;
     }
     g_device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 12, v, sizeof(Vertex));
 }
@@ -226,6 +231,7 @@ static void Render() {
         D3DXMatrixTranspose(&viewProjection, &viewProjection);
         g_device->SetVertexShaderConstantF(0, (const float*)&viewProjection, 4);
         g_device->SetVertexShader(g_vertexShader);
+        g_device->SetPixelShader(g_pixelShader);
         g_device->SetVertexDeclaration(g_vertexDecl);
         g_device->SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);
         g_device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
@@ -263,7 +269,7 @@ static bool InitD3D() {
     ID3DXBuffer* shaderCode = NULL;
     ID3DXBuffer* shaderErrors = NULL;
     hr = D3DXCompileShader(g_vertexShaderSource, (UINT)strlen(g_vertexShaderSource),
-        NULL, NULL, "main", "vs_3_0", 0, &shaderCode, &shaderErrors, NULL);
+        NULL, NULL, "main", "vs_2_0", 0, &shaderCode, &shaderErrors, NULL);
     if (FAILED(hr)) {
         if (shaderErrors) {
             OutputDebugStringA((const char*)shaderErrors->GetBufferPointer());
@@ -276,9 +282,27 @@ static bool InitD3D() {
     if (shaderErrors) shaderErrors->Release();
     if (FAILED(hr)) return false;
 
+    static const char* pixelShaderSource =
+        "float4 main(float4 color : COLOR0) : COLOR0 { return color; }";
+    shaderCode = NULL;
+    shaderErrors = NULL;
+    hr = D3DXCompileShader(pixelShaderSource, (UINT)strlen(pixelShaderSource),
+        NULL, NULL, "main", "ps_2_0", 0, &shaderCode, &shaderErrors, NULL);
+    if (FAILED(hr)) {
+        if (shaderErrors) {
+            OutputDebugStringA((const char*)shaderErrors->GetBufferPointer());
+            shaderErrors->Release();
+        }
+        return false;
+    }
+    hr = g_device->CreatePixelShader((const DWORD*)shaderCode->GetBufferPointer(), &g_pixelShader);
+    shaderCode->Release();
+    if (shaderErrors) shaderErrors->Release();
+    if (FAILED(hr)) return false;
+
     static const D3DVERTEXELEMENT9 elements[] = {
         { 0, 0, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
-        { 0, 12, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+        { 0, 12, D3DDECLTYPE_FLOAT4, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
         D3DDECL_END()
     };
     hr = g_device->CreateVertexDeclaration(elements, &g_vertexDecl);
