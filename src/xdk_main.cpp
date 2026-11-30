@@ -31,7 +31,7 @@ static const float TRUCK_LENGTH = 13.0f;
 static const float TRUCK_WIDTH = 5.4f;
 
 struct Truck {
-    float z, baseX, x, y, phase, speedX, speedZ;
+    float z, baseX, x, currentZ, y, phase, speedX, speedZ;
     float length, width;
     DWORD color;
     bool active;
@@ -49,6 +49,7 @@ static float yaw = 0.0f, pitch = 0.0f;
 static float runTime = 0.0f, bestDistance = 0.0f;
 static float nextTruckZ = 0.0f, shotTimer = 2.0f;
 static bool grounded = false, gameOver = false, inMenu = true;
+static int groundedTruck = -1;
 static DWORD lastButtons = 0;
 static XINPUT_STATE pad;
 
@@ -61,17 +62,18 @@ static float Deadzone(SHORT v) {
 }
 static DWORD MixColor(DWORD a, DWORD b) { return (a + b) / 2; }
 
-static void AddTruck(float z) {
+static void AddTruck(float z, float laneX) {
     for (int i = 0; i < MAX_TRUCKS; ++i) {
         if (!trucks[i].active) {
             Truck& t = trucks[i];
             t.z = z;
-            t.baseX = (float)(rand() % 13 - 6) * 0.55f;
+            t.baseX = laneX;
             t.x = t.baseX;
+            t.currentZ = z;
             t.y = 0.0f;
             t.phase = (float)(rand() % 628) / 100.0f;
-            t.speedX = 0.65f + (float)(rand() % 90) / 100.0f;
-            t.speedZ = 0.35f + (float)(rand() % 75) / 100.0f;
+            t.speedX = 0.45f + (float)(rand() % 70) / 100.0f;
+            t.speedZ = 0.30f + (float)(rand() % 65) / 100.0f;
             t.length = TRUCK_LENGTH + (float)(rand() % 40) / 10.0f;
             t.width = TRUCK_WIDTH;
             t.color = D3DCOLOR_XRGB(35 + rand()%55, 75 + rand()%65, 125 + rand()%85);
@@ -89,10 +91,20 @@ static void ResetGame() {
     nextTruckZ = 0;
     shotTimer = 2.0f;
     grounded = false;
+    groundedTruck = -1;
     gameOver = false;
-    for (int i = 0; i < 9; ++i) {
-        AddTruck(nextTruckZ);
-        nextTruckZ += 17.0f + (float)(rand()%50)/10.0f;
+    AddTruck(0.0f, 0.0f);
+    nextTruckZ = 19.0f;
+    for (int row = 0; row < 8; ++row) {
+        int count = 1 + rand()%3;
+        bool used[3] = { false, false, false };
+        for (int n = 0; n < count; ++n) {
+            int lane;
+            do { lane = rand()%3; } while (used[lane]);
+            used[lane] = true;
+            AddTruck(nextTruckZ, (float)(lane-1)*6.0f);
+        }
+        nextTruckZ += 18.0f + (float)(rand()%45)/10.0f;
     }
     // Give the player a stable, centered starting truck.
     trucks[0].baseX = 0.0f;
@@ -100,6 +112,7 @@ static void ResetGame() {
     trucks[0].phase = 0.0f;
     trucks[0].speedX = 0.35f;
     trucks[0].speedZ = 0.35f;
+    trucks[0].currentZ = 0.0f;
 }
 static void SpawnShot() {
     for (int i = 0; i < MAX_SHOTS; ++i) {
@@ -140,7 +153,7 @@ static void Update(float dt) {
     float rx = Deadzone(now.Gamepad.sThumbRX);
     float ry = Deadzone(now.Gamepad.sThumbRY);
     yaw += rx * dt * 2.2f;
-    pitch = Clamp(pitch - ry * dt * 1.4f, -0.65f, 0.65f);
+    pitch = Clamp(pitch + ry * dt * 1.4f, -0.65f, 0.65f);
 
     float forward = ly;
     if (b & XINPUT_GAMEPAD_DPAD_UP) forward = 1.0f;
@@ -158,34 +171,60 @@ static void Update(float dt) {
     velocity.x = Clamp(velocity.x, -10.0f, 10.0f);
     velocity.z = Clamp(velocity.z, -7.0f, 13.0f);
 
+    // Move the trucks first, retaining their previous positions so a player
+    // standing on one is carried by its horizontal and forward/back motion.
+    float oldX[MAX_TRUCKS], oldZ[MAX_TRUCKS];
+    for (int i = 0; i < MAX_TRUCKS; ++i) {
+        Truck& t = trucks[i];
+        oldX[i] = t.x;
+        oldZ[i] = t.currentZ;
+        if (!t.active) continue;
+        float phase = runTime * t.speedX + t.phase;
+        t.x = t.baseX + sinf(phase) * 1.8f;
+        t.currentZ = t.z + sinf(runTime * t.speedZ + t.phase * 1.7f) * 1.35f;
+    }
+    if (grounded && groundedTruck >= 0 && groundedTruck < MAX_TRUCKS &&
+        trucks[groundedTruck].active) {
+        player.x += trucks[groundedTruck].x - oldX[groundedTruck];
+        player.z += trucks[groundedTruck].currentZ - oldZ[groundedTruck];
+    }
+
     if (jumpPressed && grounded) {
         velocity.y = 8.6f;
         grounded = false;
+        groundedTruck = -1;
     }
     velocity.y -= 19.0f * dt;
     player += velocity * dt;
 
     grounded = false;
+    int landedTruck = -1;
     for (int i = 0; i < MAX_TRUCKS; ++i) {
         Truck& t = trucks[i];
         if (!t.active) continue;
-        float phase = runTime * t.speedX + t.phase;
-        t.x = t.baseX + sinf(phase) * 3.8f;
-        float zWave = sinf(runTime * t.speedZ + t.phase * 1.7f) * 1.35f;
-        float truckZ = t.z + zWave;
+        float truckZ = t.currentZ;
         if (player.z > truckZ - t.length*0.5f && player.z < truckZ + t.length*0.5f &&
             fabsf(player.x - t.x) < t.width*0.5f + 0.35f &&
             player.y <= 0.45f && player.y >= 0.20f && velocity.y <= 0.0f) {
             player.y = 0.4f;
             velocity.y = 0;
             grounded = true;
+            landedTruck = i;
         }
         if (player.z - t.z > DESPAWN_DISTANCE) t.active = false;
     }
+    groundedTruck = grounded ? landedTruck : -1;
 
     while (nextTruckZ < player.z + RENDER_DISTANCE + 45.0f) {
-        AddTruck(nextTruckZ);
-        nextTruckZ += 16.0f + (float)(rand()%75)/10.0f;
+        int count = 1 + rand()%3;
+        bool used[3] = { false, false, false };
+        for (int n = 0; n < count; ++n) {
+            int lane;
+            do { lane = rand()%3; } while (used[lane]);
+            used[lane] = true;
+            AddTruck(nextTruckZ, (float)(lane-1)*6.0f);
+        }
+        nextTruckZ += 18.0f + (float)(rand()%45)/10.0f;
     }
 
     shotTimer -= dt;
@@ -340,10 +379,7 @@ static void Render() {
         for (int i=0;i<MAX_TRUCKS;++i) {
             Truck& t=trucks[i];
             if (!t.active || fabsf(t.z-player.z)>RENDER_DISTANCE) continue;
-            float z=t.z + sinf(runTime*t.speedZ+t.phase*1.7f)*1.35f;
-            DrawBox(t.x, -0.25f, z, t.width, 0.65f, t.length, t.color);
-            DrawBox(t.x, 0.40f, z, t.width*0.68f, 0.75f, t.length*0.30f, D3DCOLOR_XRGB(45,50,58));
-            DrawBox(t.x, 1.15f, z-t.length*0.10f, t.width*0.72f, 0.10f, t.length*0.12f, D3DCOLOR_XRGB(190,195,200));
+            DrawBox(t.x, -0.25f, t.currentZ, t.width, 0.65f, t.length, t.color);
         }
         for (int i=0;i<MAX_SHOTS;++i) if (shots[i].active)
             DrawBox(shots[i].p.x, shots[i].p.y, shots[i].p.z, 0.65f,0.65f,0.65f,D3DCOLOR_XRGB(255,55,35));
