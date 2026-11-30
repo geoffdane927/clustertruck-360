@@ -63,3 +63,9 @@ The intended XEX output is placed under `build\\Release\\` (or `build\\Debug\\`)
 - Added a camera-centered spherical skybox with a blue upper hemisphere and a green lower hemisphere.
 - The lower sky color is matched to the grass's lit top-face color so the ground blends into the horizon and gives the impression of an endless green landscape.
 - Replaced the old sun cube with a tessellated sphere positioned as part of the distant sky scenery; it is not a collidable or simulated world object.
+
+
+### Engine-failure rollback after truck crashes
+- Each truck involved in a collision independently has a 50% chance of an engine failure.
+- An engine-failed truck stops its normal movement and gradually accelerates backward to a 5-unit-per-second roll speed, creating the appearance of a dead engine and a truck coasting backward.
+- Rolling trucks remain active in the truck collision system and can hit other trucks.
