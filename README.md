@@ -50,3 +50,10 @@ The intended XEX output is placed under `build\\Release\\` (or `build\\Debug\\`)
 - Simulation positions and collision checks remain in world coordinates, avoiding changes to movement, truck carrying, projectile targeting, or endless spawning.
 - Terrain sections are rotated to the local tangent of the road centerline. Their forward axes follow each bend and smoothly return toward straight ahead as the curve straightens.
 - Ground and asphalt use the same per-section heading and overlapping segment spacing to avoid visible seams during turns.
+
+
+### Stronger winding road and road-aligned driving
+- Increased the route's sweeping left/right bends and added a tighter secondary curve so the turns are visible from the driver's perspective.
+- The camera and forward steering follow the road's local heading, keeping the trucks pointed along the route instead of making them appear to slide sideways across a world-straight road.
+- Terrain sections are placed along the curved centerline, overlap to hide joins, and rotate relative to the player's current road heading.
+- Truck trailers, cabs, and wheels rotate to follow the road; truck and player simulation/collision positions remain in world space.
