@@ -318,10 +318,15 @@ static void Update(float dt) {
                 // A rollback truck hitting the front of a normal truck has
                 // a 50% chance to cause another engine failure. If the struck
                 // truck survives, it is knocked forward at 2 units/s.
-                bool aHitsFrontOfB = a.rollingBack && !b.rollingBack &&
-                                     a.currentZ > b.currentZ;
-                bool bHitsFrontOfA = b.rollingBack && !a.rollingBack &&
-                                     b.currentZ > a.currentZ;
+                // A rollback truck moves toward decreasing Z and hits
+                // the rear-facing side of traffic at a lower Z. A rebounding
+                // truck moves toward increasing Z and can hit traffic ahead.
+                bool aHitsFrontOfB =
+                    (a.rollingBack && !b.rollingBack && a.currentZ > b.currentZ) ||
+                    (a.forwardBounceSpeed > 0.0f && !b.rollingBack && a.currentZ < b.currentZ);
+                bool bHitsFrontOfA =
+                    (b.rollingBack && !a.rollingBack && b.currentZ > a.currentZ) ||
+                    (b.forwardBounceSpeed > 0.0f && !a.rollingBack && b.currentZ < a.currentZ);
                 if (aHitsFrontOfB) {
                     a.reverseSpeed = 1.0f;
                     if (rand() % 100 < 50) {
@@ -330,7 +335,13 @@ static void Update(float dt) {
                         b.forwardBounceSpeed = 0.0f;
                         b.stopTimer = 0.0f;
                     } else {
-                        b.forwardBounceSpeed = 2.0f;
+                        // The crashed truck itself rebounds forward. Switch
+                        // it back to forward travel and synchronize its base
+                        // Z so the normal oscillation update remains continuous.
+                        a.rollingBack = false;
+                        a.reverseSpeed = 0.0f;
+                        a.z = a.currentZ - sinf(runTime * a.speedZ + a.phaseZ) * 1.35f;
+                        a.forwardBounceSpeed = 2.0f;
                     }
                 } else if (bHitsFrontOfA) {
                     b.reverseSpeed = 1.0f;
@@ -340,7 +351,10 @@ static void Update(float dt) {
                         a.forwardBounceSpeed = 0.0f;
                         a.stopTimer = 0.0f;
                     } else {
-                        a.forwardBounceSpeed = 2.0f;
+                        b.rollingBack = false;
+                        b.reverseSpeed = 0.0f;
+                        b.z = b.currentZ - sinf(runTime * b.speedZ + b.phaseZ) * 1.35f;
+                        b.forwardBounceSpeed = 2.0f;
                     }
                 } else {
                     // A sideways crash has one 25% event chance to disable
