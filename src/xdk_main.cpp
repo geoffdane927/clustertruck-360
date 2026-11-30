@@ -67,8 +67,12 @@ static DWORD MixColor(DWORD a, DWORD b) { return (a + b) / 2; }
 static float RoadOffset(float z) {
     // Subtract the curve's value at the start so the first truck and player
     // both begin exactly at world X=0.
-    const float startOffset = sinf(1.1f) * 4.0f;
-    return sinf(z * 0.0085f) * 12.0f + sinf(z * 0.019f + 1.1f) * 4.0f - startOffset;
+    const float startOffset = sinf(1.1f) * 7.0f;
+    // Broad sweeping bends with a tighter secondary curve layered over them.
+    // The stronger lateral displacement makes the road visibly snake while
+    // keeping its tangent smooth enough for trucks to follow naturally.
+    return sinf(z * 0.012f) * 18.0f
+         + sinf(z * 0.027f + 1.1f) * 7.0f - startOffset;
 }
 
 static void AddTruck(float z, float laneX) {
@@ -181,8 +185,10 @@ static void Update(float dt) {
     if (b & XINPUT_GAMEPAD_DPAD_DOWN) forward = -1.0f;
     if (b & XINPUT_GAMEPAD_DPAD_LEFT) lx = -1.0f;
     if (b & XINPUT_GAMEPAD_DPAD_RIGHT) lx = 1.0f;
-    D3DXVECTOR3 wish(sinf(yaw)*forward + cosf(yaw)*lx, 0,
-                     cosf(yaw)*forward - sinf(yaw)*lx);
+    float roadYaw = RoadHeading(player.z);
+    float steeringYaw = yaw + roadYaw;
+    D3DXVECTOR3 wish(sinf(steeringYaw)*forward + cosf(steeringYaw)*lx, 0,
+                     cosf(steeringYaw)*forward - sinf(steeringYaw)*lx);
     if (D3DXVec3Length(&wish) > 0.01f) D3DXVec3Normalize(&wish, &wish);
     float accel = grounded ? 50.0f : 22.0f;
     velocity.x += wish.x * accel * dt;
@@ -467,7 +473,9 @@ static void Render() {
         // translated toward negative render Z, creating forward travel without
         // changing any simulation or collision coordinates.
         D3DXVECTOR3 eye(0.0f, player.y+1.30f, 0.0f);
-        D3DXVECTOR3 look(eye.x+sinf(yaw)*cosf(pitch), eye.y+sinf(pitch), eye.z+cosf(yaw)*cosf(pitch));
+        float playerRoadHeading = RoadHeading(player.z);
+        float viewYaw = yaw + playerRoadHeading;
+        D3DXVECTOR3 look(eye.x+sinf(viewYaw)*cosf(pitch), eye.y+sinf(pitch), eye.z+cosf(viewYaw)*cosf(pitch));
         D3DXMATRIX view, proj;
         D3DXVECTOR3 up(0,1,0);
         D3DXMatrixLookAtLH(&view, &eye, &look, &up);
@@ -482,53 +490,65 @@ static void Render() {
         g_device->SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);
         g_device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
 
-        // The sun and all world geometry use the same player-relative frame.
+        // The sun is positioned in front of the player in the road-aligned frame.
         DrawBox(-30.0f, 35.0f, 82.0f, 5.5f, 5.5f, 5.5f, D3DCOLOR_XRGB(255,224,115));
 
-        // Build a continuous strip of terrain behind the player. Each section
-        // is rotated to the tangent of the curved centerline, so the far end
-        // of a bend naturally points along the road instead of staying world-aligned.
-        const float terrainSpacing = 18.0f;
-        float terrainStart = floorf((player.z - 48.0f) / terrainSpacing) * terrainSpacing;
-        for (int seg = 0; seg < 11; ++seg) {
+        // Convert each world point into the player's current road-aligned frame.
+        // This makes the camera look down the bend while the scenery scrolls back.
+        float playerCos = cosf(playerRoadHeading);
+        float playerSin = sinf(playerRoadHeading);
+        const float terrainSpacing = 9.0f;
+        float terrainStart = floorf((player.z - 54.0f) / terrainSpacing) * terrainSpacing;
+        for (int seg = 0; seg < 21; ++seg) {
             float worldZ = terrainStart + (float)seg * terrainSpacing;
-            float renderZ = worldZ - player.z;
-            float renderX = RoadOffset(worldZ) - player.x;
-            float heading = RoadHeading(worldZ);
-            DrawBoxRotated(renderX, -2.0f, renderZ, 110.0f, 1.5f, 19.0f,
-                           heading, D3DCOLOR_XRGB(48,105,55));
-            DrawBoxRotated(renderX, -0.52f, renderZ, 39.0f, 0.12f, 19.0f,
-                           heading, D3DCOLOR_XRGB(48,51,56));
+            float dx = RoadOffset(worldZ) - player.x;
+            float dz = worldZ - player.z;
+            float renderX = dx * playerCos - dz * playerSin;
+            float renderZ = dx * playerSin + dz * playerCos;
+            float relativeHeading = RoadHeading(worldZ) - playerRoadHeading;
+            // The asphalt is a narrower ribbon than the grass verge. Overlapping
+            // 12-unit sections at 9-unit intervals hide joins through sharp bends.
+            DrawBoxRotated(renderX, -2.0f, renderZ, 110.0f, 1.5f, 12.0f,
+                           relativeHeading, D3DCOLOR_XRGB(48,105,55));
+            DrawBoxRotated(renderX, -0.52f, renderZ, 34.0f, 0.12f, 12.0f,
+                           relativeHeading, D3DCOLOR_XRGB(48,51,56));
         }
         for (int i=0;i<MAX_TRUCKS;++i) {
             Truck& t=trucks[i];
             if (!t.active || fabsf(t.currentZ-player.z)>RENDER_DISTANCE) continue;
-            float tx=t.x-player.x;
-            float tz=t.currentZ-player.z;
+            float dx=t.x-player.x;
+            float dz=t.currentZ-player.z;
+            float tx=dx*playerCos-dz*playerSin;
+            float tz=dx*playerSin+dz*playerCos;
+            float truckHeading=RoadHeading(t.currentZ)-playerRoadHeading;
             // Semi-trailer: low chassis/deck with a tall enclosed cargo box.
-            DrawBox(tx, -0.25f, tz, t.width, 0.65f, t.length, D3DCOLOR_XRGB(38,42,48));
-            DrawBox(tx, 0.40f, tz, t.width*0.94f, 2.65f, t.length*0.94f, t.color);
+            DrawBoxRotated(tx, -0.25f, tz, t.width, 0.65f, t.length, truckHeading, D3DCOLOR_XRGB(38,42,48));
+            DrawBoxRotated(tx, 0.40f, tz, t.width*0.94f, 2.65f, t.length*0.94f, truckHeading, t.color);
             // Trailer wheels, in pairs on both sides.
             for (int axle=0; axle<3; ++axle) {
                 float wz = tz - t.length*0.30f + (float)axle*t.length*0.18f;
-                DrawBox(tx-t.width*0.53f, -0.18f, wz, 0.42f, 0.82f, 1.15f, D3DCOLOR_XRGB(18,20,23));
-                DrawBox(tx+t.width*0.53f, -0.18f, wz, 0.42f, 0.82f, 1.15f, D3DCOLOR_XRGB(18,20,23));
+                DrawBoxRotated(tx-t.width*0.53f, -0.18f, tz + (wz-tz), 0.42f, 0.82f, 1.15f, truckHeading, D3DCOLOR_XRGB(18,20,23));
+                DrawBoxRotated(tx+t.width*0.53f, -0.18f, tz + (wz-tz), 0.42f, 0.82f, 1.15f, truckHeading, D3DCOLOR_XRGB(18,20,23));
             }
             // Tractor unit at the front of the trailer, with hood, cab and roof.
             float cabZ = tz + t.length*0.5f + 2.75f;
-            DrawBox(tx, -0.18f, cabZ, 3.35f, 1.05f, 5.5f, D3DCOLOR_XRGB(35,48,62));
-            DrawBox(tx, 0.87f, cabZ+0.35f, 3.15f, 1.85f, 3.65f, D3DCOLOR_XRGB(48,78,105));
-            DrawBox(tx, 2.72f, cabZ+0.35f, 3.2f, 0.22f, 3.8f, D3DCOLOR_XRGB(28,34,42));
+            DrawBoxRotated(tx, -0.18f, cabZ, 3.35f, 1.05f, 5.5f, truckHeading, D3DCOLOR_XRGB(35,48,62));
+            DrawBoxRotated(tx, 0.87f, cabZ+0.35f, 3.15f, 1.85f, 3.65f, truckHeading, D3DCOLOR_XRGB(48,78,105));
+            DrawBoxRotated(tx, 2.72f, cabZ+0.35f, 3.2f, 0.22f, 3.8f, truckHeading, D3DCOLOR_XRGB(28,34,42));
             // Dark front windshield and side windows make the tractor read as a cab.
-            DrawBox(tx, 1.35f, cabZ+2.22f, 2.65f, 1.05f, 0.08f, D3DCOLOR_XRGB(18,34,48));
-            DrawBox(tx-1.61f, 1.45f, cabZ+0.25f, 0.06f, 0.90f, 1.75f, D3DCOLOR_XRGB(20,42,58));
-            DrawBox(tx+1.61f, 1.45f, cabZ+0.25f, 0.06f, 0.90f, 1.75f, D3DCOLOR_XRGB(20,42,58));
-            DrawBox(tx-1.72f, -0.12f, cabZ+1.55f, 0.48f, 0.78f, 1.15f, D3DCOLOR_XRGB(16,18,20));
-            DrawBox(tx+1.72f, -0.12f, cabZ+1.55f, 0.48f, 0.78f, 1.15f, D3DCOLOR_XRGB(16,18,20));
+            DrawBoxRotated(tx, 1.35f, cabZ+2.22f, 2.65f, 1.05f, 0.08f, truckHeading, D3DCOLOR_XRGB(18,34,48));
+            DrawBoxRotated(tx-1.61f, 1.45f, cabZ+0.25f, 0.06f, 0.90f, 1.75f, truckHeading, D3DCOLOR_XRGB(20,42,58));
+            DrawBoxRotated(tx+1.61f, 1.45f, cabZ+0.25f, 0.06f, 0.90f, 1.75f, truckHeading, D3DCOLOR_XRGB(20,42,58));
+            DrawBoxRotated(tx-1.72f, -0.12f, cabZ+1.55f, 0.48f, 0.78f, 1.15f, truckHeading, D3DCOLOR_XRGB(16,18,20));
+            DrawBoxRotated(tx+1.72f, -0.12f, cabZ+1.55f, 0.48f, 0.78f, 1.15f, truckHeading, D3DCOLOR_XRGB(16,18,20));
         }
-        for (int i=0;i<MAX_SHOTS;++i) if (shots[i].active)
-            DrawBox(shots[i].p.x-player.x, shots[i].p.y, shots[i].p.z-player.z,
-                    0.65f,0.65f,0.65f,D3DCOLOR_XRGB(255,55,35));
+        for (int i=0;i<MAX_SHOTS;++i) if (shots[i].active) {
+            float dx=shots[i].p.x-player.x;
+            float dz=shots[i].p.z-player.z;
+            float sx=dx*playerCos-dz*playerSin;
+            float sz=dx*playerSin+dz*playerCos;
+            DrawBox(sx, shots[i].p.y, sz, 0.65f,0.65f,0.65f,D3DCOLOR_XRGB(255,55,35));
+        }
         DrawHud();
         g_device->EndScene();
     }
