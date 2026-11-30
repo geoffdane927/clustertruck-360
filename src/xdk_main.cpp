@@ -88,6 +88,12 @@ static void ResetGame() {
         AddTruck(nextTruckZ);
         nextTruckZ += 17.0f + (float)(rand()%50)/10.0f;
     }
+    // Give the player a stable, centered starting truck.
+    trucks[0].baseX = 0.0f;
+    trucks[0].x = 0.0f;
+    trucks[0].phase = 0.0f;
+    trucks[0].speedX = 0.35f;
+    trucks[0].speedZ = 0.35f;
 }
 static void SpawnShot() {
     for (int i = 0; i < MAX_SHOTS; ++i) {
