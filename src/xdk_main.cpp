@@ -65,7 +65,10 @@ static DWORD MixColor(DWORD a, DWORD b) { return (a + b) / 2; }
 // A continuous centerline function bends the endless route left and right.
 // The terrain, traffic, and player all follow this same curve.
 static float RoadOffset(float z) {
-    return sinf(z * 0.0085f) * 12.0f + sinf(z * 0.019f + 1.1f) * 4.0f;
+    // Subtract the curve's value at the start so the first truck and player
+    // both begin exactly at world X=0.
+    const float startOffset = sinf(1.1f) * 4.0f;
+    return sinf(z * 0.0085f) * 12.0f + sinf(z * 0.019f + 1.1f) * 4.0f - startOffset;
 }
 
 static void AddTruck(float z, float laneX) {
@@ -99,8 +102,8 @@ static void ResetGame() {
     yaw = pitch = runTime = 0;
     nextTruckZ = 0;
     shotTimer = 2.0f;
-    grounded = false;
-    groundedTruck = -1;
+    grounded = true;
+    groundedTruck = 0;
     gameOver = false;
     AddTruck(0.0f, 0.0f);
     AddTruck(0.0f, 8.5f);
@@ -124,6 +127,13 @@ static void ResetGame() {
     trucks[0].speedX = 0.35f;
     trucks[0].speedZ = 0.35f;
     trucks[0].currentZ = 0.0f;
+    trucks[0].x = 0.0f;
+    // Lock the initial player onto the first trailer immediately. This avoids
+    // a one-frame gravity drop before the landing test has run.
+    player.x = trucks[0].x;
+    player.y = 3.05f;
+    grounded = true;
+    groundedTruck = 0;
 }
 static void SpawnShot() {
     for (int i = 0; i < MAX_SHOTS; ++i) {
@@ -309,16 +319,33 @@ static void DrawBox(float x, float y, float z, float sx, float sy, float sz, DWO
                            {x0,y0,z1},{x1,y0,z1},{x1,y1,z1},{x0,y1,z1}};
     const int idx[36] = {0,2,1,0,3,2, 4,5,6,4,6,7, 0,1,5,0,5,4,
                          3,7,6,3,6,2, 1,2,6,1,6,5, 0,4,7,0,7,3};
-    float cr = (float)((color >> 16) & 255) / 255.0f;
-    float cg = (float)((color >> 8) & 255) / 255.0f;
-    float cb = (float)(color & 255) / 255.0f;
-    for (int i=0;i<36;++i) {
-        int n=idx[i]; v[i].x=p[n][0]; v[i].y=p[n][1]; v[i].z=p[n][2];
-        v[i].r=cr; v[i].g=cg; v[i].b=cb; v[i].a=1.0f;
+    // Fixed directional sun. Each triangle gets its own diffuse multiplier,
+    // approximating flat polygon lighting without hardware fixed-function lights.
+    D3DXVECTOR3 sunDir(-0.38f, 0.84f, -0.39f);
+    D3DXVec3Normalize(&sunDir, &sunDir);
+    float baseR = (float)((color >> 16) & 255) / 255.0f;
+    float baseG = (float)((color >> 8) & 255) / 255.0f;
+    float baseB = (float)(color & 255) / 255.0f;
+    for (int tri=0; tri<12; ++tri) {
+        int ia=idx[tri*3], ib=idx[tri*3+1], ic=idx[tri*3+2];
+        D3DXVECTOR3 a(p[ia][0],p[ia][1],p[ia][2]);
+        D3DXVECTOR3 b(p[ib][0],p[ib][1],p[ib][2]);
+        D3DXVECTOR3 c(p[ic][0],p[ic][1],p[ic][2]);
+        D3DXVECTOR3 e1=b-a, e2=c-a, normal;
+        D3DXVec3Cross(&normal,&e1,&e2);
+        D3DXVec3Normalize(&normal,&normal);
+        float diffuse = D3DXVec3Dot(&normal,&sunDir);
+        if (diffuse < 0.0f) diffuse = 0.0f;
+        float light = 0.30f + diffuse * 0.70f;
+        for (int corner=0; corner<3; ++corner) {
+            int n=idx[tri*3+corner];
+            Vertex& out=v[tri*3+corner];
+            out.x=p[n][0]; out.y=p[n][1]; out.z=p[n][2];
+            out.r=baseR*light; out.g=baseG*light; out.b=baseB*light; out.a=1.0f;
+        }
     }
     g_device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 12, v, sizeof(Vertex));
 }
-
 static unsigned char FontRow(char c, int row) {
     static const unsigned char font[36][7] = {
         {14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},
@@ -434,6 +461,9 @@ static void Render() {
         g_device->SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);
         g_device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
 
+        // A visible low-poly sun sits ahead in the sky. Draw it before the
+        // terrain and traffic so it reads as a distant light source.
+        DrawBox(player.x-30.0f, 35.0f, player.z+82.0f, 5.5f, 5.5f, 5.5f, D3DCOLOR_XRGB(255,224,115));
         // Endless curved terrain: overlapping ground and asphalt sections
         // are placed along the same centerline as the moving traffic.
         float terrainStart = floorf((player.z - 48.0f) / 18.0f) * 18.0f;
