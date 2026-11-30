@@ -69,3 +69,9 @@ The intended XEX output is placed under `build\\Release\\` (or `build\\Debug\\`)
 - Each truck involved in a collision independently has a 50% chance of an engine failure.
 - An engine-failed truck stops its normal movement and gradually accelerates backward to a 5-unit-per-second roll speed, creating the appearance of a dead engine and a truck coasting backward.
 - Rolling trucks remain active in the truck collision system and can hit other trucks.
+
+
+### Faster rollback and chain-reaction engine failures
+- Engine-failed trucks now accelerate backward at 3× the previous rate (3.45 units/s²), while retaining the 5-unit/s maximum roll speed.
+- When a rolling-back truck collides with the front of a normal truck, the normal truck is guaranteed to suffer an engine failure.
+- On that chain collision, the incoming/first rollback truck is slowed to 1 unit/s and the newly failed truck starts at 2 units/s before accelerating toward the normal rollback speed.
