@@ -365,6 +365,77 @@ static void DrawBoxRotated(float x, float y, float z, float sx, float sy, float 
 static void DrawBox(float x, float y, float z, float sx, float sy, float sz, DWORD color) {
     DrawBoxRotated(x,y,z,sx,sy,sz,0.0f,color);
 }
+
+// Draw a camera-centered spherical sky. The lower hemisphere uses the exact
+// vertex color produced by the grass top-face lighting, so its horizon blends
+// into the endless green ground instead of revealing a blue/green seam.
+static void DrawSkySphere(float cx, float cy, float cz, float radius) {
+    const int rings = 12, slices = 24;
+    Vertex verts[rings * slices * 6];
+    int count = 0;
+    const float grassLight = 0.30f + 0.84f * 0.70f;
+    for (int r = 0; r < rings; ++r) {
+        float lat0 = -D3DX_PI*0.5f + D3DX_PI*(float)r/(float)rings;
+        float lat1 = -D3DX_PI*0.5f + D3DX_PI*(float)(r+1)/(float)rings;
+        for (int q = 0; q < slices; ++q) {
+            float lon0 = 2.0f*D3DX_PI*(float)q/(float)slices;
+            float lon1 = 2.0f*D3DX_PI*(float)(q+1)/(float)slices;
+            float p[4][3] = {
+                { cosf(lat0)*sinf(lon0), sinf(lat0), cosf(lat0)*cosf(lon0) },
+                { cosf(lat0)*sinf(lon1), sinf(lat0), cosf(lat0)*cosf(lon1) },
+                { cosf(lat1)*sinf(lon1), sinf(lat1), cosf(lat1)*cosf(lon1) },
+                { cosf(lat1)*sinf(lon0), sinf(lat1), cosf(lat1)*cosf(lon0) }
+            };
+            float midY = sinf((lat0+lat1)*0.5f);
+            bool grass = midY < 0.0f;
+            float cr = grass ? (48.0f*grassLight/255.0f) : (110.0f/255.0f);
+            float cg = grass ? (105.0f*grassLight/255.0f) : (170.0f/255.0f);
+            float cb = grass ? (55.0f*grassLight/255.0f) : (220.0f/255.0f);
+            const int order[6] = {0,1,2,0,2,3};
+            for (int k = 0; k < 6; ++k) {
+                int n = order[k];
+                Vertex& v = verts[count++];
+                v.x = cx + p[n][0]*radius;
+                v.y = cy + p[n][1]*radius;
+                v.z = cz + p[n][2]*radius;
+                v.r = cr; v.g = cg; v.b = cb; v.a = 1.0f;
+            }
+        }
+    }
+    g_device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, count/3, verts, sizeof(Vertex));
+}
+
+// A tessellated sphere used for the sun; unlike the old cube it has no
+// collision or world-object behavior and is only part of the sky scenery.
+static void DrawSkySun(float cx, float cy, float cz, float radius) {
+    const int rings = 8, slices = 16;
+    Vertex verts[rings * slices * 6];
+    int count = 0;
+    for (int r = 0; r < rings; ++r) {
+        float lat0 = -D3DX_PI*0.5f + D3DX_PI*(float)r/(float)rings;
+        float lat1 = -D3DX_PI*0.5f + D3DX_PI*(float)(r+1)/(float)rings;
+        for (int q = 0; q < slices; ++q) {
+            float lon0 = 2.0f*D3DX_PI*(float)q/(float)slices;
+            float lon1 = 2.0f*D3DX_PI*(float)(q+1)/(float)slices;
+            float p[4][3] = {
+                { cosf(lat0)*sinf(lon0), sinf(lat0), cosf(lat0)*cosf(lon0) },
+                { cosf(lat0)*sinf(lon1), sinf(lat0), cosf(lat0)*cosf(lon1) },
+                { cosf(lat1)*sinf(lon1), sinf(lat1), cosf(lat1)*cosf(lon1) },
+                { cosf(lat1)*sinf(lon0), sinf(lat1), cosf(lat1)*cosf(lon0) }
+            };
+            const int order[6] = {0,1,2,0,2,3};
+            for (int k = 0; k < 6; ++k) {
+                int n = order[k];
+                Vertex& v = verts[count++];
+                v.x = cx + p[n][0]*radius;
+                v.y = cy + p[n][1]*radius;
+                v.z = cz + p[n][2]*radius;
+                v.r = 1.0f; v.g = 0.88f; v.b = 0.40f; v.a = 1.0f;
+            }
+        }
+    }
+    g_device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, count/3, verts, sizeof(Vertex));
+}
 static float RoadHeading(float z) {
     // Derivative of RoadOffset(z), expressed as the heading of the road's
     // local forward axis. A centered difference keeps this robust if the
@@ -493,8 +564,11 @@ static void Render() {
         g_device->SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);
         g_device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
 
-        // The sun is positioned in front of the player in the road-aligned frame.
-        DrawBox(-30.0f, 35.0f, 82.0f, 5.5f, 5.5f, 5.5f, D3DCOLOR_XRGB(255,224,115));
+        // Draw the sky first, centered on the camera so it never appears to
+        // move closer as the player travels. Its lower half is ground-green.
+        DrawSkySphere(eye.x, eye.y, eye.z, 120.0f);
+        // The sun is a distant sphere embedded in the sky, not a physical box.
+        DrawSkySun(eye.x-34.0f, eye.y+38.0f, eye.z+102.0f, 3.4f);
 
         // Convert each world point into the player's current road-aligned frame.
         // This makes the camera look down the bend while the scenery scrolls back.
