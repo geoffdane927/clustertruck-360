@@ -222,7 +222,7 @@ static void Update(float dt) {
             int lane;
             do { lane = rand()%3; } while (used[lane]);
             used[lane] = true;
-            AddTruck(nextTruckZ, (float)(lane-1)*6.0f);
+            AddTruck(nextTruckZ, (float)(lane-1)*8.5f);
         }
         nextTruckZ += 28.0f + (float)(rand()%65)/10.0f;
     }
