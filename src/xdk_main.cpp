@@ -128,7 +128,7 @@ static bool AddTruckRowInGap(float z) {
         float candidateX = RoadOffset(z) + (float)(lane-1)*8.5f;
         for (int i = 0; i < MAX_TRUCKS; ++i) {
             Truck& other = trucks[i];
-            if (!other.active || other.rollingBack) continue;
+            if (!other.active) continue;
             float longitudinalDistance = fabsf(other.currentZ - z);
             float requiredLongitudinal = (other.length + TRUCK_LENGTH) * 0.5f;
             if (longitudinalDistance < requiredLongitudinal &&
@@ -343,23 +343,23 @@ static void Update(float dt) {
                         a.forwardBounceSpeed = 2.0f;
                     }
                 } else {
-                    // Sideways/ordinary impacts give each involved truck an
-                    // independent 25% chance of an engine failure.
-                    if (!a.rollingBack && rand() % 100 < 25) {
-                        a.rollingBack = true;
-                        a.reverseSpeed = 0.0f;
-                        a.forwardBounceSpeed = 0.0f;
-                        a.stopTimer = 0.0f;
-                    } else if (!a.rollingBack && rand() % 100 < 55) {
-                        a.stopTimer = 2.0f + (float)(rand()%40)/10.0f;
-                    }
-                    if (!b.rollingBack && rand() % 100 < 25) {
-                        b.rollingBack = true;
-                        b.reverseSpeed = 0.0f;
-                        b.forwardBounceSpeed = 0.0f;
-                        b.stopTimer = 0.0f;
-                    } else if (!b.rollingBack && rand() % 100 < 35) {
-                        b.stopTimer = 1.5f + (float)(rand()%45)/10.0f;
+                    // A sideways crash has one 25% event chance to disable
+                    // exactly one of the two trucks, rather than rolling a
+                    // separate failure chance for both vehicles.
+                    bool crashOne = rand() % 100 < 25;
+                    if (crashOne) {
+                        Truck& failed = (rand() & 1) ? a : b;
+                        if (!failed.rollingBack) {
+                            failed.rollingBack = true;
+                            failed.reverseSpeed = 0.0f;
+                            failed.forwardBounceSpeed = 0.0f;
+                            failed.stopTimer = 0.0f;
+                        }
+                    } else {
+                        if (!a.rollingBack && rand() % 100 < 55)
+                            a.stopTimer = 2.0f + (float)(rand()%40)/10.0f;
+                        if (!b.rollingBack && rand() % 100 < 35)
+                            b.stopTimer = 1.5f + (float)(rand()%45)/10.0f;
                     }
                 }
             }
