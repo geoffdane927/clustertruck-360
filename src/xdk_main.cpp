@@ -8,7 +8,15 @@
 
 static IDirect3D9* g_d3d = NULL;
 static IDirect3DDevice9* g_device = NULL;
+static IDirect3DVertexShader9* g_vertexShader = NULL;
+static IDirect3DVertexDeclaration9* g_vertexDecl = NULL;
 static D3DPRESENT_PARAMETERS g_pp;
+
+static const char* g_vertexShaderSource =
+    "struct VS_IN { float3 Pos : POSITION0; float4 Col : COLOR0; };\n"
+    "struct VS_OUT { float4 Pos : POSITION0; float4 Col : COLOR0; };\n"
+    "float4x4 ViewProjection : register(c0);\n"
+    "VS_OUT main(VS_IN i) { VS_OUT o; o.Pos = mul(float4(i.Pos, 1.0f), ViewProjection); o.Col = i.Col; return o; }\n";
 
 struct Vertex { float x, y, z; DWORD color; };
 #define FVF_VERTEX (D3DFVF_XYZ | D3DFVF_DIFFUSE)
@@ -201,7 +209,6 @@ static void DrawBox(float x, float y, float z, float sx, float sy, float sz, DWO
     for (int i=0;i<36;++i) {
         int n=idx[i]; v[i].x=p[n][0]; v[i].y=p[n][1]; v[i].z=p[n][2]; v[i].color=color;
     }
-    g_device->SetFVF(FVF_VERTEX);
     g_device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 12, v, sizeof(Vertex));
 }
 static void Render() {
@@ -214,9 +221,11 @@ static void Render() {
         D3DXVECTOR3 up(0,1,0);
         D3DXMatrixLookAtLH(&view, &eye, &look, &up);
         D3DXMatrixPerspectiveFovLH(&proj, D3DX_PI/3.0f, 16.0f/9.0f, 0.1f, 125.0f);
-        g_device->SetTransform(D3DTS_VIEW, &view);
-        g_device->SetTransform(D3DTS_PROJECTION, &proj);
-        g_device->SetRenderState(D3DRS_LIGHTING, FALSE);
+        D3DXMATRIX viewProjection;
+        D3DXMatrixMultiply(&viewProjection, &view, &proj);
+        g_device->SetVertexShaderConstantF(0, (const float*)&viewProjection, 4);
+        g_device->SetVertexShader(g_vertexShader);
+        g_device->SetVertexDeclaration(g_vertexDecl);
         g_device->SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);
         g_device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
 
@@ -245,8 +254,35 @@ static bool InitD3D() {
     g_pp.EnableAutoDepthStencil=TRUE;
     g_pp.AutoDepthStencilFormat=D3DFMT_D24S8;
     g_pp.PresentationInterval=D3DPRESENT_INTERVAL_ONE;
-    return SUCCEEDED(g_d3d->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,NULL,
-        D3DCREATE_HARDWARE_VERTEXPROCESSING,&g_pp,&g_device));
+    HRESULT hr = g_d3d->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,NULL,
+        D3DCREATE_HARDWARE_VERTEXPROCESSING,&g_pp,&g_device);
+    if (FAILED(hr)) return false;
+
+    // Xbox 360 D3D9 uses programmable shaders, not desktop fixed-function transforms.
+    ID3DXBuffer* shaderCode = NULL;
+    ID3DXBuffer* shaderErrors = NULL;
+    hr = D3DXCompileShader(g_vertexShaderSource, (UINT)strlen(g_vertexShaderSource),
+        NULL, NULL, "main", "vs_2_0", 0, &shaderCode, &shaderErrors, NULL);
+    if (FAILED(hr)) {
+        if (shaderErrors) {
+            OutputDebugStringA((const char*)shaderErrors->GetBufferPointer());
+            shaderErrors->Release();
+        }
+        return false;
+    }
+    hr = g_device->CreateVertexShader((const DWORD*)shaderCode->GetBufferPointer(), &g_vertexShader);
+    shaderCode->Release();
+    if (shaderErrors) shaderErrors->Release();
+    if (FAILED(hr)) return false;
+
+    static const D3DVERTEXELEMENT9 elements[] = {
+        { 0, 0, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+        { 0, 12, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+        D3DDECL_END()
+    };
+    hr = g_device->CreateVertexDeclaration(elements, &g_vertexDecl);
+    if (FAILED(hr)) return false;
+    return true;
 }
 void __cdecl main() {
     srand((unsigned int)GetTickCount());
