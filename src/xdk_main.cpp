@@ -1,7 +1,6 @@
 #include <xtl.h>
 #include <d3d9.h>
 #include <d3dx9.h>
-#include <xinput.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
