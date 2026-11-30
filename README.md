@@ -8,7 +8,7 @@ A native Xbox 360 first-person endless truck-jumping prototype written in C++ wi
 - Jumping with A (or right trigger), with gravity and air control. Ground and air movement acceleration and speed limits are doubled from the previous version.
 - A taller first-person camera height and a larger landing collision radius to better represent a human-sized character beside full-size trucks.
 - Procedurally spawned rows containing one to three trucks side-by-side, with wider lanes and longer gaps between rows.
-- Full semi-truck models: long enclosed trailers, multi-axle wheels, and a separate tractor cab with windshield and side windows. The trailer deck remains the jump/landing surface.
+- Full semi-truck models: long enclosed trailers, multi-axle wheels, and a separate tractor cab with windshield and side windows. The flat trailer roof is the jump/landing surface, with the player standing at a human-scale height above the road.
 - The player is carried along by the moving truck while standing on it, including its sideways and forward/back movement.
 - Vertical camera look is inverted (mirrored) relative to the previous control direction.
 - Truck rendering range is 105 world units; trucks are removed after falling 145 units behind the player.
