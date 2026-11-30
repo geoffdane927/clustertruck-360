@@ -43,7 +43,7 @@ struct Shot {
 static Truck trucks[MAX_TRUCKS];
 static Shot shots[MAX_SHOTS];
 
-static D3DXVECTOR3 player(0, 0.4f, 0);
+static D3DXVECTOR3 player(0, 3.05f, 0);
 static D3DXVECTOR3 velocity(0, 0, 0);
 static float yaw = 0.0f, pitch = 0.0f;
 static float runTime = 0.0f, bestDistance = 0.0f;
@@ -85,7 +85,7 @@ static void AddTruck(float z, float laneX) {
 static void ResetGame() {
     memset(trucks, 0, sizeof(trucks));
     memset(shots, 0, sizeof(shots));
-    player = D3DXVECTOR3(0, 0.4f, 0);
+    player = D3DXVECTOR3(0, 3.05f, 0);
     velocity = D3DXVECTOR3(0, 0, 0);
     yaw = pitch = runTime = 0;
     nextTruckZ = 0;
@@ -118,8 +118,8 @@ static void SpawnShot() {
     for (int i = 0; i < MAX_SHOTS; ++i) {
         if (!shots[i].active) {
             Shot& s = shots[i];
-            s.p = D3DXVECTOR3(player.x + (float)(rand()%17-8), 1.4f + (float)(rand()%30)/10.0f, player.z + 48.0f);
-            D3DXVECTOR3 target(player.x, 0.8f, player.z + 2.0f);
+            s.p = D3DXVECTOR3(player.x + (float)(rand()%17-8), 4.0f + (float)(rand()%30)/10.0f, player.z + 48.0f);
+            D3DXVECTOR3 target(player.x, 3.8f, player.z + 2.0f);
             s.v = target - s.p;
             D3DXVec3Normalize(&s.v, &s.v);
             s.v *= 15.0f + (float)(rand()%60)/10.0f;
@@ -205,8 +205,8 @@ static void Update(float dt) {
         float truckZ = t.currentZ;
         if (player.z > truckZ - t.length*0.5f && player.z < truckZ + t.length*0.5f &&
             fabsf(player.x - t.x) < t.width*0.5f + 0.55f &&
-            player.y <= 0.45f && player.y >= 0.20f && velocity.y <= 0.0f) {
-            player.y = 0.4f;
+            player.y <= 3.10f && player.y >= 2.85f && velocity.y <= 0.0f) {
+            player.y = 3.05f;
             velocity.y = 0;
             grounded = true;
             landedTruck = i;
