@@ -202,7 +202,6 @@ static void Update(float dt) {
             }
         }
         float phase = runTime * t.speedX + t.phase;
-        t.x = RoadOffset(t.currentZ) + t.baseX + sinf(phase) * 2.4f;
         t.currentZ = t.z + sinf(runTime * t.speedZ + t.phaseZ) * 1.35f;
         t.x = RoadOffset(t.currentZ) + t.baseX + sinf(phase) * 2.4f;
     }
