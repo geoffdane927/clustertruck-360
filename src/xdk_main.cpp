@@ -37,7 +37,7 @@ struct Shot {
 static Truck trucks[MAX_TRUCKS];
 static Shot shots[MAX_SHOTS];
 
-static D3DXVECTOR3 player(0, 1.0f, 0);
+static D3DXVECTOR3 player(0, 0.4f, 0);
 static D3DXVECTOR3 velocity(0, 0, 0);
 static float yaw = 0.0f, pitch = 0.0f;
 static float runTime = 0.0f, bestDistance = 0.0f;
@@ -77,7 +77,7 @@ static void AddTruck(float z) {
 static void ResetGame() {
     memset(trucks, 0, sizeof(trucks));
     memset(shots, 0, sizeof(shots));
-    player = D3DXVECTOR3(0, 1.0f, 0);
+    player = D3DXVECTOR3(0, 0.4f, 0);
     velocity = D3DXVECTOR3(0, 0, 0);
     yaw = pitch = runTime = 0;
     nextTruckZ = 0;
@@ -159,8 +159,8 @@ static void Update(float dt) {
         float truckZ = t.z + zWave;
         if (player.z > truckZ - t.length*0.5f && player.z < truckZ + t.length*0.5f &&
             fabsf(player.x - t.x) < t.width*0.5f + 0.35f &&
-            player.y <= 1.05f && player.y >= 0.35f && velocity.y <= 0.0f) {
-            player.y = 1.0f;
+            player.y <= 0.45f && player.y >= 0.20f && velocity.y <= 0.0f) {
+            player.y = 0.4f;
             velocity.y = 0;
             grounded = true;
         }
