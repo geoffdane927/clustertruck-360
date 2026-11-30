@@ -1,0 +1,260 @@
+#include <xtl.h>
+#include <d3d9.h>
+#include <d3dx9.h>
+#include <xinput.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#pragma comment(lib, "d3d9.lib")
+#pragma comment(lib, "d3dx9.lib")
+#pragma comment(lib, "xinput.lib")
+
+static IDirect3D9* g_d3d = NULL;
+static IDirect3DDevice9* g_device = NULL;
+static D3DPRESENT_PARAMETERS g_pp;
+
+struct Vertex { float x, y, z; DWORD color; };
+#define FVF_VERTEX (D3DFVF_XYZ | D3DFVF_DIFFUSE)
+
+static const int MAX_TRUCKS = 96;
+static const int MAX_SHOTS = 32;
+static const float RENDER_DISTANCE = 105.0f;
+static const float DESPAWN_DISTANCE = 145.0f;
+static const float TRUCK_LENGTH = 13.0f;
+static const float TRUCK_WIDTH = 5.4f;
+
+struct Truck {
+    float z, baseX, x, y, phase, speedX, speedZ;
+    float length, width;
+    DWORD color;
+    bool active;
+};
+struct Shot {
+    D3DXVECTOR3 p, v;
+    bool active;
+};
+static Truck trucks[MAX_TRUCKS];
+static Shot shots[MAX_SHOTS];
+
+static D3DXVECTOR3 player(0, 1.0f, 0);
+static D3DXVECTOR3 velocity(0, 0, 0);
+static float yaw = 0.0f, pitch = 0.0f;
+static float runTime = 0.0f, bestDistance = 0.0f;
+static float nextTruckZ = 0.0f, shotTimer = 2.0f;
+static bool grounded = false, gameOver = false;
+static DWORD lastButtons = 0;
+static XINPUT_STATE pad;
+
+static float Clamp(float v, float lo, float hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+static float Deadzone(SHORT v) {
+    float f = (float)v / 32767.0f;
+    return fabsf(f) < 0.16f ? 0.0f : f;
+}
+static DWORD MixColor(DWORD a, DWORD b) { return (a + b) / 2; }
+
+static void AddTruck(float z) {
+    for (int i = 0; i < MAX_TRUCKS; ++i) {
+        if (!trucks[i].active) {
+            Truck& t = trucks[i];
+            t.z = z;
+            t.baseX = (float)(rand() % 13 - 6) * 0.55f;
+            t.x = t.baseX;
+            t.y = 0.0f;
+            t.phase = (float)(rand() % 628) / 100.0f;
+            t.speedX = 0.65f + (float)(rand() % 90) / 100.0f;
+            t.speedZ = 0.35f + (float)(rand() % 75) / 100.0f;
+            t.length = TRUCK_LENGTH + (float)(rand() % 40) / 10.0f;
+            t.width = TRUCK_WIDTH;
+            t.color = D3DCOLOR_XRGB(35 + rand()%55, 75 + rand()%65, 125 + rand()%85);
+            t.active = true;
+            return;
+        }
+    }
+}
+static void ResetGame() {
+    memset(trucks, 0, sizeof(trucks));
+    memset(shots, 0, sizeof(shots));
+    player = D3DXVECTOR3(0, 1.0f, 0);
+    velocity = D3DXVECTOR3(0, 0, 0);
+    yaw = pitch = runTime = 0;
+    nextTruckZ = 0;
+    shotTimer = 2.0f;
+    grounded = false;
+    gameOver = false;
+    for (int i = 0; i < 9; ++i) {
+        AddTruck(nextTruckZ);
+        nextTruckZ += 17.0f + (float)(rand()%50)/10.0f;
+    }
+}
+static void SpawnShot() {
+    for (int i = 0; i < MAX_SHOTS; ++i) {
+        if (!shots[i].active) {
+            Shot& s = shots[i];
+            s.p = D3DXVECTOR3(player.x + (float)(rand()%17-8), 1.4f + (float)(rand()%30)/10.0f, player.z + 48.0f);
+            D3DXVECTOR3 target(player.x, 0.8f, player.z + 2.0f);
+            s.v = target - s.p;
+            D3DXVec3Normalize(&s.v, &s.v);
+            s.v *= 15.0f + (float)(rand()%60)/10.0f;
+            s.active = true;
+            break;
+        }
+    }
+}
+static void Update(float dt) {
+    runTime += dt;
+    XINPUT_STATE now;
+    ZeroMemory(&now, sizeof(now));
+    XInputGetState(0, &now);
+    DWORD b = now.Gamepad.wButtons;
+    bool jumpPressed = (now.Gamepad.bRightTrigger > 100) ||
+        ((b & XINPUT_GAMEPAD_A) && !(lastButtons & XINPUT_GAMEPAD_A));
+    bool restartPressed = (b & XINPUT_GAMEPAD_START) && !(lastButtons & XINPUT_GAMEPAD_START);
+    lastButtons = b;
+
+    if (gameOver) {
+        if (restartPressed || jumpPressed) ResetGame();
+        return;
+    }
+
+    float lx = Deadzone(now.Gamepad.sThumbLX);
+    float ly = Deadzone(now.Gamepad.sThumbLY);
+    float rx = Deadzone(now.Gamepad.sThumbRX);
+    float ry = Deadzone(now.Gamepad.sThumbRY);
+    yaw += rx * dt * 2.2f;
+    pitch = Clamp(pitch - ry * dt * 1.4f, -0.65f, 0.65f);
+
+    float forward = ly;
+    if (b & XINPUT_GAMEPAD_DPAD_UP) forward = 1.0f;
+    if (b & XINPUT_GAMEPAD_DPAD_DOWN) forward = -1.0f;
+    if (b & XINPUT_GAMEPAD_DPAD_LEFT) lx = -1.0f;
+    if (b & XINPUT_GAMEPAD_DPAD_RIGHT) lx = 1.0f;
+    D3DXVECTOR3 wish(sinf(yaw)*forward + cosf(yaw)*lx, 0,
+                     cosf(yaw)*forward - sinf(yaw)*lx);
+    if (D3DXVec3Length(&wish) > 0.01f) D3DXVec3Normalize(&wish, &wish);
+    float accel = grounded ? 25.0f : 11.0f;
+    velocity.x += wish.x * accel * dt;
+    velocity.z += wish.z * accel * dt;
+    velocity.x *= grounded ? 0.86f : 0.985f;
+    velocity.z *= grounded ? 0.90f : 0.992f;
+    velocity.x = Clamp(velocity.x, -10.0f, 10.0f);
+    velocity.z = Clamp(velocity.z, -7.0f, 13.0f);
+
+    if (jumpPressed && grounded) {
+        velocity.y = 8.6f;
+        grounded = false;
+    }
+    velocity.y -= 19.0f * dt;
+    player += velocity * dt;
+
+    grounded = false;
+    for (int i = 0; i < MAX_TRUCKS; ++i) {
+        Truck& t = trucks[i];
+        if (!t.active) continue;
+        float phase = runTime * t.speedX + t.phase;
+        t.x = t.baseX + sinf(phase) * 3.8f;
+        float zWave = sinf(runTime * t.speedZ + t.phase * 1.7f) * 1.35f;
+        float truckZ = t.z + zWave;
+        if (player.z > truckZ - t.length*0.5f && player.z < truckZ + t.length*0.5f &&
+            fabsf(player.x - t.x) < t.width*0.5f + 0.35f &&
+            player.y <= 1.05f && player.y >= 0.35f && velocity.y <= 0.0f) {
+            player.y = 1.0f;
+            velocity.y = 0;
+            grounded = true;
+        }
+        if (player.z - t.z > DESPAWN_DISTANCE) t.active = false;
+    }
+
+    while (nextTruckZ < player.z + RENDER_DISTANCE + 45.0f) {
+        AddTruck(nextTruckZ);
+        nextTruckZ += 16.0f + (float)(rand()%75)/10.0f;
+    }
+
+    shotTimer -= dt;
+    if (shotTimer <= 0.0f) {
+        SpawnShot();
+        shotTimer = Clamp(2.6f - player.z * 0.0015f, 0.85f, 2.6f);
+    }
+    for (int i = 0; i < MAX_SHOTS; ++i) {
+        Shot& s = shots[i];
+        if (!s.active) continue;
+        s.p += s.v * dt;
+        if (D3DXVec3Length(&(s.p-player)) < 1.05f) gameOver = true;
+        if (s.p.z < player.z - 15 || s.p.z > player.z + 100) s.active = false;
+    }
+    if (player.y < -12.0f || player.z < -15.0f) gameOver = true;
+    if (player.z > bestDistance) bestDistance = player.z;
+}
+
+static void DrawBox(float x, float y, float z, float sx, float sy, float sz, DWORD color) {
+    float x0=x-sx*0.5f, x1=x+sx*0.5f, y0=y, y1=y+sy, z0=z-sz*0.5f, z1=z+sz*0.5f;
+    Vertex v[36];
+    const float p[8][3] = {{x0,y0,z0},{x1,y0,z0},{x1,y1,z0},{x0,y1,z0},
+                           {x0,y0,z1},{x1,y0,z1},{x1,y1,z1},{x0,y1,z1}};
+    const int idx[36] = {0,2,1,0,3,2, 4,5,6,4,6,7, 0,1,5,0,5,4,
+                         3,7,6,3,6,2, 1,2,6,1,6,5, 0,4,7,0,7,3};
+    for (int i=0;i<36;++i) {
+        int n=idx[i]; v[i].x=p[n][0]; v[i].y=p[n][1]; v[i].z=p[n][2]; v[i].color=color;
+    }
+    g_device->SetFVF(FVF_VERTEX);
+    g_device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 12, v, sizeof(Vertex));
+}
+static void Render() {
+    if (!g_device) return;
+    g_device->Clear(0, NULL, D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER, D3DCOLOR_XRGB(110,170,220), 1.0f, 0);
+    if (SUCCEEDED(g_device->BeginScene())) {
+        D3DXVECTOR3 eye(player.x, player.y+0.35f, player.z);
+        D3DXVECTOR3 look(eye.x+sinf(yaw)*cosf(pitch), eye.y+sinf(pitch), eye.z+cosf(yaw)*cosf(pitch));
+        D3DXMATRIX view, proj;
+        D3DXMatrixLookAtLH(&view, &eye, &look, &D3DXVECTOR3(0,1,0));
+        D3DXMatrixPerspectiveFovLH(&proj, D3DX_PI/3.0f, 16.0f/9.0f, 0.1f, 125.0f);
+        g_device->SetTransform(D3DTS_VIEW, &view);
+        g_device->SetTransform(D3DTS_PROJECTION, &proj);
+        g_device->SetRenderState(D3DRS_LIGHTING, FALSE);
+        g_device->SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);
+        g_device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+
+        for (int i=0;i<MAX_TRUCKS;++i) {
+            Truck& t=trucks[i];
+            if (!t.active || fabsf(t.z-player.z)>RENDER_DISTANCE) continue;
+            float z=t.z + sinf(runTime*t.speedZ+t.phase*1.7f)*1.35f;
+            DrawBox(t.x, -0.25f, z, t.width, 0.65f, t.length, t.color);
+            DrawBox(t.x, 0.40f, z, t.width*0.68f, 0.75f, t.length*0.30f, D3DCOLOR_XRGB(45,50,58));
+            DrawBox(t.x, 1.15f, z-t.length*0.10f, t.width*0.72f, 0.10f, t.length*0.12f, D3DCOLOR_XRGB(190,195,200));
+        }
+        for (int i=0;i<MAX_SHOTS;++i) if (shots[i].active)
+            DrawBox(shots[i].p.x, shots[i].p.y, shots[i].p.z, 0.65f,0.65f,0.65f,D3DCOLOR_XRGB(255,55,35));
+        g_device->EndScene();
+    }
+    g_device->Present(NULL,NULL,NULL,NULL);
+}
+static bool InitD3D() {
+    g_d3d = Direct3DCreate9(D3D_SDK_VERSION);
+    if (!g_d3d) return false;
+    ZeroMemory(&g_pp,sizeof(g_pp));
+    g_pp.BackBufferWidth=1280; g_pp.BackBufferHeight=720;
+    g_pp.BackBufferFormat=D3DFMT_X8R8G8B8;
+    g_pp.BackBufferCount=2; g_pp.MultiSampleType=D3DMULTISAMPLE_NONE;
+    g_pp.SwapEffect=D3DSWAPEFFECT_DISCARD;
+    g_pp.EnableAutoDepthStencil=TRUE;
+    g_pp.AutoDepthStencilFormat=D3DFMT_D24S8;
+    g_pp.PresentationInterval=D3DPRESENT_INTERVAL_ONE;
+    return SUCCEEDED(g_d3d->CreateDevice(D3DADAPTER_DEFAULT,D3DDEVTYPE_HAL,NULL,
+        D3DCREATE_HARDWARE_VERTEXPROCESSING,&g_pp,&g_device));
+}
+void __cdecl main() {
+    srand((unsigned int)GetTickCount());
+    if (!InitD3D()) return;
+    ResetGame();
+    DWORD previous=GetTickCount();
+    for (;;) {
+        DWORD current=GetTickCount();
+        float dt=(current-previous)/1000.0f;
+        previous=current;
+        dt=Clamp(dt,0.001f,0.05f);
+        Update(dt);
+        Render();
+    }
+}
