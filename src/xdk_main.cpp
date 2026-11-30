@@ -75,6 +75,9 @@ static float RoadOffset(float z) {
          + sinf(z * 0.027f + 1.1f) * 7.0f - startOffset;
 }
 
+// Used by player movement before the rendering helpers are defined below.
+static float RoadHeading(float z);
+
 static void AddTruck(float z, float laneX) {
     for (int i = 0; i < MAX_TRUCKS; ++i) {
         if (!trucks[i].active) {
