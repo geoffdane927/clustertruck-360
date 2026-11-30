@@ -181,7 +181,8 @@ static void Update(float dt) {
         Shot& s = shots[i];
         if (!s.active) continue;
         s.p += s.v * dt;
-        if (D3DXVec3Length(&(s.p-player)) < 1.05f) gameOver = true;
+        D3DXVECTOR3 shotDelta = s.p - player;
+        if (D3DXVec3Length(&shotDelta) < 1.05f) gameOver = true;
         if (s.p.z < player.z - 15 || s.p.z > player.z + 100) s.active = false;
     }
     if (player.y < -12.0f || player.z < -15.0f) gameOver = true;
@@ -208,7 +209,8 @@ static void Render() {
         D3DXVECTOR3 eye(player.x, player.y+0.35f, player.z);
         D3DXVECTOR3 look(eye.x+sinf(yaw)*cosf(pitch), eye.y+sinf(pitch), eye.z+cosf(yaw)*cosf(pitch));
         D3DXMATRIX view, proj;
-        D3DXMatrixLookAtLH(&view, &eye, &look, &D3DXVECTOR3(0,1,0));
+        D3DXVECTOR3 up(0,1,0);
+        D3DXMatrixLookAtLH(&view, &eye, &look, &up);
         D3DXMatrixPerspectiveFovLH(&proj, D3DX_PI/3.0f, 16.0f/9.0f, 0.1f, 125.0f);
         g_device->SetTransform(D3DTS_VIEW, &view);
         g_device->SetTransform(D3DTS_PROJECTION, &proj);
