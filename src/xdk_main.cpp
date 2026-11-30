@@ -6,9 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#pragma comment(lib, "d3d9.lib")
-#pragma comment(lib, "d3dx9.lib")
-#pragma comment(lib, "xinput.lib")
 
 static IDirect3D9* g_d3d = NULL;
 static IDirect3DDevice9* g_device = NULL;
