@@ -32,9 +32,9 @@ static const float TRUCK_WIDTH = 5.0f;
 
 struct Truck {
     float z, baseX, x, currentZ, y, phase, phaseZ, speedX, speedZ;
-    float length, width, stopTimer, crashCooldown;
+    float length, width, stopTimer, crashCooldown, reverseSpeed;
     DWORD color;
-    bool active;
+    bool active, rollingBack;
 };
 struct Shot {
     D3DXVECTOR3 p, v;
@@ -91,6 +91,8 @@ static void AddTruck(float z, float laneX) {
             t.phaseZ = (float)(rand() % 628) / 100.0f;
             t.stopTimer = 0.0f;
             t.crashCooldown = 0.0f;
+            t.reverseSpeed = 0.0f;
+            t.rollingBack = false;
             t.speedX = 0.45f + (float)(rand() % 70) / 100.0f;
             t.speedZ = 0.30f + (float)(rand() % 65) / 100.0f;
             t.length = TRUCK_LENGTH + (float)(rand() % 40) / 10.0f;
@@ -210,6 +212,17 @@ static void Update(float dt) {
         oldZ[i] = t.currentZ;
         if (!t.active) continue;
         if (t.crashCooldown > 0.0f) t.crashCooldown -= dt;
+        if (t.rollingBack) {
+            // An engine-dead truck gradually rolls backward down the route.
+            // The road itself is stationary in simulation space, so use a
+            // consistent downhill roll speed as the road-relative target.
+            const float roadRollSpeed = 5.0f;
+            const float rollAcceleration = 1.15f;
+            t.reverseSpeed = Clamp(t.reverseSpeed + rollAcceleration * dt, 0.0f, roadRollSpeed);
+            t.currentZ -= t.reverseSpeed * dt;
+            t.x = RoadOffset(t.currentZ) + t.baseX;
+            continue;
+        }
         if (t.stopTimer > 0.0f) {
             t.stopTimer -= dt;
             if (t.stopTimer <= 0.0f) {
@@ -250,8 +263,22 @@ static void Update(float dt) {
                 b.speedX = -b.speedX;
                 a.phase = asinf(Clamp((a.x - RoadOffset(a.currentZ) - a.baseX) / 2.4f, -1.0f, 1.0f)) - runTime * a.speedX;
                 b.phase = asinf(Clamp((b.x - RoadOffset(b.currentZ) - b.baseX) / 2.4f, -1.0f, 1.0f)) - runTime * b.speedX;
-                if (rand() % 100 < 55) a.stopTimer = 2.0f + (float)(rand()%40)/10.0f;
-                if (rand() % 100 < 35) b.stopTimer = 1.5f + (float)(rand()%45)/10.0f;
+                // Each truck independently has a 50% chance of suffering
+                // an engine failure and rolling backward after the impact.
+                if (!a.rollingBack && rand() % 100 < 50) {
+                    a.rollingBack = true;
+                    a.reverseSpeed = 0.0f;
+                    a.stopTimer = 0.0f;
+                } else if (!a.rollingBack && rand() % 100 < 55) {
+                    a.stopTimer = 2.0f + (float)(rand()%40)/10.0f;
+                }
+                if (!b.rollingBack && rand() % 100 < 50) {
+                    b.rollingBack = true;
+                    b.reverseSpeed = 0.0f;
+                    b.stopTimer = 0.0f;
+                } else if (!b.rollingBack && rand() % 100 < 35) {
+                    b.stopTimer = 1.5f + (float)(rand()%45)/10.0f;
+                }
             }
         }
     }
