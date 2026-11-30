@@ -22,8 +22,15 @@ A native Xbox 360 first-person endless truck-jumping prototype written in C++ wi
 | D-pad | Move in cardinal directions |
 | Start | Restart after a crash |
 
-## Build
+## Build with Visual Studio 2010
 
-Open the repository in an Xbox 360 XDK / Visual Studio 2010 native Xbox 360 project and add `src/xdk_main.cpp` to the project. The source uses `xtl.h`, `d3d9.h`, `d3dx9.h`, and `xinput.h`, and links against `d3d9.lib`, `d3dx9.lib`, and `xinput.lib`.
+1. Install the full Xbox 360 XDK, including its Visual Studio 2010 Xbox 360 platform integration.
+2. Open `clustertruck-360.sln` in Visual Studio 2010.
+3. Select **Release** and **Xbox 360** in the configuration selectors.
+4. Choose **Build > Build Solution**.
 
-This repository currently contains the game source, not a generated Visual Studio solution or a packaged `default.xex`. The source has not yet been compiled against an installed Xbox 360 XDK, so SDK-version-specific compile or link adjustments may still be needed.
+The solution includes `clustertruck-360.vcxproj`, configured for the XDK's `Xbox 360` platform and `2010-01` toolset. Both Debug and Release configurations are included. The game source is already included at `src/xdk_main.cpp`; you do not need to add it manually.
+
+The project expects the XDK's Xbox 360 MSBuild platform files and libraries to be installed. A normal desktop-only Visual Studio 2010 installation does not provide them. In particular, if **Xbox 360** is missing from the project platform selector, the XDK's VS integration is not installed correctly; installing VS2010 alone is not enough.
+
+The intended XEX output is placed under `build\\Release\\` (or `build\\Debug\\`). This project has not yet been compiled against your installed XDK, so I cannot claim that the first build is already verified; any SDK-specific compiler or linker errors will need to be fixed from the actual build output.
