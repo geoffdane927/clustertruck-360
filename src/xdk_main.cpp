@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 
 static IDirect3D9* g_d3d = NULL;
@@ -125,6 +126,10 @@ static void Update(float dt) {
     bool restartPressed = (b & XINPUT_GAMEPAD_START) && !(lastButtons & XINPUT_GAMEPAD_START);
     lastButtons = b;
 
+    if (inMenu) {
+        if (restartPressed || jumpPressed) { inMenu = false; ResetGame(); }
+        return;
+    }
     if (gameOver) {
         if (restartPressed || jumpPressed) { inMenu = true; ResetGame(); }
         return;
@@ -216,6 +221,102 @@ static void DrawBox(float x, float y, float z, float sx, float sy, float sz, DWO
     }
     g_device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 12, v, sizeof(Vertex));
 }
+
+static unsigned char FontRow(char c, int row) {
+    static const unsigned char font[36][7] = {
+        {14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},
+        {30,17,17,17,17,17,30},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},
+        {14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},
+        {7,2,2,2,18,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},
+        {17,27,21,21,17,17,17},{17,25,21,19,17,17,17},{14,17,17,17,17,17,14},
+        {30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},
+        {15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},
+        {17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},
+        {17,17,10,4,4,4,4},{31,1,2,4,8,16,31},
+        {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},
+        {30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},
+        {14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},
+        {14,17,17,15,1,1,14}
+    };
+    if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+    if (c >= 'A' && c <= 'Z') return font[c-'A'][row];
+    if (c >= '0' && c <= '9') return font[26+c-'0'][row];
+    if (c == ':') return row == 2 || row == 5 ? 4 : 0;
+    if (c == '.') return row == 6 ? 4 : 0;
+    if (c == '-') return row == 3 ? 14 : 0;
+    if (c == '/') return (unsigned char)(1 << (row < 5 ? 4-row : 0));
+    return 0;
+}
+static void HudVertex(Vertex* v, float px, float py, DWORD color) {
+    v->x = px * (2.0f/1280.0f) - 1.0f;
+    v->y = 1.0f - py * (2.0f/720.0f);
+    v->z = 0.0f;
+    v->r = (float)((color >> 16) & 255) / 255.0f;
+    v->g = (float)((color >> 8) & 255) / 255.0f;
+    v->b = (float)(color & 255) / 255.0f;
+    v->a = 1.0f;
+}
+static void DrawHudRect(float x, float y, float w, float h, DWORD color) {
+    Vertex v[6];
+    HudVertex(&v[0],x,y,color); HudVertex(&v[1],x+w,y,color); HudVertex(&v[2],x+w,y+h,color);
+    HudVertex(&v[3],x,y,color); HudVertex(&v[4],x+w,y+h,color); HudVertex(&v[5],x,y+h,color);
+    g_device->DrawPrimitiveUP(D3DPT_TRIANGLELIST,2,v,sizeof(Vertex));
+}
+static void DrawText5x7(float x, float y, int scale, const char* str, DWORD color) {
+    static Vertex verts[10000];
+    int count = 0;
+    for (int n=0; str[n] && count+210 < 10000; ++n) {
+        for (int row=0; row<7; ++row) {
+            unsigned char bits = FontRow(str[n],row);
+            for (int col=0; col<5; ++col) {
+                if (bits & (1 << (4-col))) {
+                    float px=x+(float)(n*6+col)*scale;
+                    float py=y+(float)row*scale;
+                    HudVertex(&verts[count++],px,py,color);
+                    HudVertex(&verts[count++],px+scale,py,color);
+                    HudVertex(&verts[count++],px+scale,py+scale,color);
+                    HudVertex(&verts[count++],px,py,color);
+                    HudVertex(&verts[count++],px+scale,py+scale,color);
+                    HudVertex(&verts[count++],px,py+scale,color);
+                }
+            }
+        }
+    }
+    if (count) g_device->DrawPrimitiveUP(D3DPT_TRIANGLELIST,count/3,verts,sizeof(Vertex));
+}
+static void DrawHud() {
+    D3DXMATRIX identity;
+    D3DXMatrixIdentity(&identity);
+    g_device->SetVertexShaderConstantF(0,(const float*)&identity,4);
+    if (inMenu) {
+        DrawHudRect(0,0,1280,720,D3DCOLOR_XRGB(9,18,34));
+        DrawHudRect(100,130,1080,460,D3DCOLOR_XRGB(19,38,62));
+        DrawHudRect(100,130,1080,8,D3DCOLOR_XRGB(35,190,220));
+        DrawText5x7(220,205,7,"CLUSTERTRUCK 360",D3DCOLOR_XRGB(245,250,255));
+        DrawText5x7(390,330,5,"PRESS A TO START",D3DCOLOR_XRGB(70,230,180));
+        DrawText5x7(320,430,3,"MOVE LEFT STICK  LOOK RIGHT STICK",D3DCOLOR_XRGB(190,210,230));
+        DrawText5x7(390,475,3,"JUMP A OR RIGHT TRIGGER",D3DCOLOR_XRGB(190,210,230));
+        DrawText5x7(405,540,2,"JUMP BETWEEN TRUCKS - DODGE PROJECTILES",D3DCOLOR_XRGB(255,185,80));
+        return;
+    }
+    if (gameOver) {
+        DrawHudRect(280,190,720,340,D3DCOLOR_XRGB(10,18,30));
+        DrawHudRect(280,190,720,7,D3DCOLOR_XRGB(255,75,55));
+        DrawText5x7(465,250,6,"GAME OVER",D3DCOLOR_XRGB(255,95,75));
+        char score[32];
+        sprintf(score,"SCORE %d",(int)(player.z > 0 ? player.z : 0));
+        DrawText5x7(480,355,4,score,D3DCOLOR_XRGB(245,250,255));
+        sprintf(score,"BEST %d",(int)bestDistance);
+        DrawText5x7(480,410,3,score,D3DCOLOR_XRGB(100,220,190));
+        DrawText5x7(405,475,3,"PRESS A TO RETURN",D3DCOLOR_XRGB(255,205,100));
+        return;
+    }
+    char score[32];
+    sprintf(score,"DISTANCE %d",(int)(player.z > 0 ? player.z : 0));
+    DrawHudRect(28,24,300,58,D3DCOLOR_XRGB(10,20,34));
+    DrawText5x7(45,39,3,score,D3DCOLOR_XRGB(255,255,255));
+}
+
 static void Render() {
     if (!g_device) return;
     g_device->Clear(0, NULL, D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER, D3DCOLOR_XRGB(110,170,220), 1.0f, 0);
@@ -246,6 +347,7 @@ static void Render() {
         }
         for (int i=0;i<MAX_SHOTS;++i) if (shots[i].active)
             DrawBox(shots[i].p.x, shots[i].p.y, shots[i].p.z, 0.65f,0.65f,0.65f,D3DCOLOR_XRGB(255,55,35));
+        DrawHud();
         g_device->EndScene();
     }
     g_device->Present(NULL,NULL,NULL,NULL);
